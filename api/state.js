@@ -7,6 +7,8 @@ const NEURO = require('./_neuro');
 const SEC = require('./_sections');
 const SAL = require('./_salah');
 const AUTH = require('./_authority');
+const COMMIT = require('./_commit');
+const REVIEW = require('./_review');
 
 module.exports = withUser(async (req, res) => {
   if (!(await requireAuth(req, res))) return;
@@ -18,7 +20,8 @@ module.exports = withUser(async (req, res) => {
           daily: NEURO.daily, preferences: NEURO.preferences, briefing: NEURO.briefing, learned: NEURO.observations,
           trajectory: NEURO.trajectory, futures: NEURO.futuresList, trainer: NEURO.trainer, connect: NEURO.connectLast,
           finance: NEURO.finance, contacts: NEURO.contacts, sleep: NEURO.sleepList, salah_times: () => NEURO.salahTimes(q),
-          actions: () => AUTH.list({ status: q.status })
+          actions: () => AUTH.list({ status: q.status }),
+          commitments: () => COMMIT.list(q), reviews: () => REVIEW.list(), review: () => REVIEW.build({})
         }[q.neuro];
         if (!G) return res.status(400).json({ error: 'Unknown view' });
         return res.status(200).json(await G());
@@ -42,6 +45,13 @@ module.exports = withUser(async (req, res) => {
         if (b.enabled) { const have = await db('habits?select=id&kind=eq.prayer'); if (!have.length) await db('habits', { method: 'POST', body: ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((name, i) => ({ name, kind: 'prayer', sort: i + 1 })) }); }
         return res.status(200).json({ ok: true, islamicMode: b.enabled });
       }
+      // Commitment tracker, weekly review, "Why?" corrections (Jerome's feedback, 28 Nov 2026)
+      case 'commit_add': return res.status(200).json(await COMMIT.add({ what: b.what, text: b.text, who: b.who, when: b.when, quote: b.quote, source: ['voice', 'typed', 'manual'].includes(b.source) ? b.source : 'manual', source_ref: b.source_ref }));
+      case 'commit_update': return res.status(200).json(await COMMIT.update(b));
+      case 'commit_reply': return res.status(200).json(await COMMIT.reply(b));
+      case 'review_build': return res.status(200).json(await REVIEW.build({}));
+      case 'why_correct': return res.status(200).json(await REVIEW.correct(b));
+      case 'why_confirm': return res.status(200).json(await REVIEW.confirm(b));
       case 'neuro_learning': return res.status(200).json(await NEURO.setLearning(b));
       case 'neuro_mode': return res.status(200).json(await NEURO.setMode(b));
       case 'neuro_guest': return res.status(200).json(await NEURO.setGuest(b));

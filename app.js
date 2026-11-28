@@ -254,6 +254,10 @@ async function handleTool(f) {
     if (f.name === 'set_mode') { const r = await post('/api/state', { action: 'neuro_mode', mode: a.mode, minutes: a.minutes }); if (r.ok && NX) NX.modeChanged(r); if (r.ok) loadLife(); return JSON.stringify(r).slice(0, 1200); }
     if (f.name === 'start_guest_session') { if (!NX) return 'not available'; NX.confirmGuest(a.name, a.minutes); return 'A confirmation is on his screen. The guest chat starts only if he taps Allow; this conversation will then end.'; }
     if (f.name === 'open_screen') { if (NX) NX.go(a.screen); return 'Opened ' + a.screen + '.'; }
+    if (f.name === 'track_commitment') { const r = await post('/api/state', { action: 'commit_add', what: a.what, who: a.who, when: a.when, quote: a.quote, source: 'voice' }); if (r.ok) { toast(r.duplicate ? 'Already tracking that' : (r.confirm || 'Tracking it').split('.')[0]); if (NX) NX.refresh('work'); window.dispatchEvent(new Event('freya:commitments')); } return r.ok ? (r.duplicate ? 'Already tracked: ' : 'Tracked. ') + r.confirm + ' (Confirm in one short line.)' : (r.error || 'not saved'); }
+    if (f.name === 'list_commitments') { const r = await getJ('/api/state?neuro=commitments'); return JSON.stringify({ open: (r.open || []).map(c => ({ id: c.id, what: c.what, who: c.who, due: c.due_label, overdue: c.overdue })), recent: (r.closed || []).slice(0, 8).map(c => ({ id: c.id, what: c.what, status: c.status })) }).slice(0, 5000); }
+    if (f.name === 'update_commitment') { const r = await post('/api/state', { action: 'commit_update', id: a.id, status: a.status, when: a.when }); if (r.ok) { toast(a.status === 'done' ? 'Commitment kept ✓' : 'Commitment updated'); window.dispatchEvent(new Event('freya:commitments')); } return r.ok ? JSON.stringify({ ok: true, what: r.commitment.what, status: r.commitment.status, due: r.commitment.due_label }) : (r.error || 'failed'); }
+    if (f.name === 'weekly_review') { const r = await getJ('/api/state?neuro=review'); return JSON.stringify(r).slice(0, 6000) + ' (Real counts only: never add numbers that are not here.)'; }
     if (f.name === 'life_trajectory') { const r = await getJ('/api/state?neuro=trajectory'); return JSON.stringify(r).slice(0, 5000); }
     if (f.name === 'trainer_plan') { const r = a.make_new ? await post('/api/state', { action: 'neuro_trainer_plan', request: a.request }) : await getJ('/api/state?neuro=trainer'); if (NX) NX.refresh('physical'); return JSON.stringify(r).slice(0, 6000); }
     if (f.name === 'log_workout') { const r = await post('/api/state', { action: 'neuro_trainer_log', focus: a.focus, done: a.done !== false, note: a.note }); if (r.ok) toast('Logged · ' + a.focus); if (NX) NX.refresh('physical'); return r.ok ? 'logged' : 'not logged'; }
@@ -328,6 +332,7 @@ async function handleTool(f) {
     if (f.name === 'enable_notifications') { showNotifyChip(true); return 'The button is on his screen now; ask him to tap it.'; }
     if (f.name === 'finish_onboarding') {
       const plan = { headline: a.headline, sections: a.sections || [], pledge: a.pledge };
+      if (!OWNER()) { const r = await post('/api/onboarding', { action: 'plan', plan, quick: true }); if (r.ok) { onboardingState.status = 'complete'; toast("You're set. Freya learns as you go."); window.dispatchEvent(new Event('freya:setup')); } return r.ok ? 'Saved. They are set up; there is no pledge or signature step. Tell them in one line they are done and you will learn the rest as you go, then carry on as their companion.' : 'not saved'; }
       await post('/api/onboarding', { action: 'plan', plan });
       finishing = plan; return 'Plan is on screen now.';
     }

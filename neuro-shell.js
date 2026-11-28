@@ -114,11 +114,11 @@
 
   // ---------------- home ----------------
   function renderHome() {
-    root.innerHTML = card('nx-approvals', 'Waiting for you') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') +
+    root.innerHTML = card('nx-approvals', 'Waiting for you') + (isOwner() ? '' : '<section class="nx-card nx-start" id="nx-start" hidden></section>') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') + card('nx-commit', 'Commitments', '<span class="nx-tag" id="nx-cmtag">Freya keeps track</span>') +
       `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the one that wins, and why.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
       card('nx-prio', 'Priorities today');
     $('nx-approvals').hidden = true;
-    loadApprovals(); loadBrief(); loadPriorities(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
+    loadApprovals(); loadBrief(); loadCommitments(); loadPriorities(); if (!isOwner()) loadStart(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
     $('nx-fut-talk').onclick = () => { setPage('futures'); window.freyaFutures && freyaFutures.startVoice(''); };
     $('nx-fut-open').onclick = () => setPage('futures');
   }
@@ -127,9 +127,9 @@
     try {
       const d = await api('neuro=briefing');
       if (d.private) { el.innerHTML = '<p class="nx-empty">Private mode · your briefing is hidden.</p>'; return; }
-      const icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓' };
-      el.innerHTML = (d.items.length ? `<ul class="nx-brief">${d.items.map(i => `<li class="${esc(i.level)}"><b>${icon[i.domain] || '•'}</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small></div></li>`).join('')}</ul>` : '<p class="nx-empty">Nothing to brief yet. Connect your calendar, bank or phone awareness and Freya will join the dots.</p>') +
-        (d.links && d.links.length ? `<div class="nx-links"><p class="nx-k">Connected</p>${d.links.map(l => `<p>${esc(l.text)}<small>${esc(l.evidence)}</small></p>`).join('')}</div>` : '') +
+      const icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
+      el.innerHTML = (d.items.length ? `<ul class="nx-brief">${d.items.map(i => `<li class="${esc(i.level)}"><b>${icon[i.domain] || '•'}</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, i.domain === 'commit' ? 'commitment' : 'brief_' + i.domain, i.why && i.why.ref)}</div></li>`).join('')}</ul>` : '<p class="nx-empty">Nothing to brief yet. Connect your calendar, bank or phone awareness and Freya will join the dots.</p>') +
+        (d.links && d.links.length ? `<div class="nx-links"><p class="nx-k">Connected</p>${d.links.map(l => `<p>${esc(l.text)}<small>${esc(l.evidence)}</small>${whyBtn(l.why, l.text, 'brief_link')}</p>`).join('')}</div>` : '') +
         `<button class="link" id="nx-brief-talk">Walk me through it</button>`;
       $('nx-brief-talk').onclick = () => window.freyaCue && freyaCue('He asked you to walk him through his day from the briefing on screen: prayers (if relevant), commitments, money, anything at risk, and the one thing that matters most. Keep it short.');
     } catch (e) { fail(el, e); }
@@ -149,7 +149,7 @@
     try {
       const d = await api('neuro=daily');
       el.innerHTML = `<div class="nx-goals">${d.goals.map(g => `<div class="nx-goal ${g.done ? 'done' : ''}"><button data-t="${g.id}" aria-label="${g.done ? 'Reopen' : 'Mark done'}">${g.done ? '✓' : '○'}</button><span>${esc(g.title)}</span><button class="x" data-x="${g.id}" aria-label="Remove">✕</button></div>`).join('') || '<p class="nx-empty">No priorities yet. Add up to five.</p>'}</div>` +
-        (d.insights.length ? `<div class="nx-links">${d.insights.map(i => `<p>${esc(i.text)}<small>${esc(i.evidence)}</small></p>`).join('')}</div>` : '') +
+        (d.insights.length ? `<div class="nx-links">${d.insights.map(i => `<p>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, 'insight')}</p>`).join('')}</div>` : '') +
         `<form id="nx-pf" class="nx-inline"><input maxlength="180" placeholder="Add a priority" aria-label="Add a priority" required><button>Add</button></form>`;
       el.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { const g = d.goals.find(x => String(x.id) === b.dataset.t); try { await act('neuro_goal', { id: g.id, done: !g.done }); loadPriorities(); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => { try { await act('neuro_goal', { id: +b.dataset.x, remove: true }); loadPriorities(); } catch (e) { say(e.message); } });
@@ -340,7 +340,7 @@
     screenChanged();
   }
   async function spaceWork(el) {
-    el.innerHTML = `<p class="nx-lead">Your working day, decisions and focus.</p><p class="nx-k">Today</p><div id="nx-wb"><p class="nx-load">Loading…</p></div>
+    el.innerHTML = `<p class="nx-lead">Your working day, commitments, decisions and focus.</p><p class="nx-k">Commitments</p><div id="nx-wcm"><p class="nx-load">Loading…</p></div><p class="nx-k">Today</p><div id="nx-wb"><p class="nx-load">Loading…</p></div>
       <p class="nx-k">Actions</p><div class="nx-list">
         <button data-w="focus"><strong>Focus for 90 minutes</strong><small>Notifications held, short replies</small></button>
         <button data-w="fut"><strong>Weigh a work decision</strong><small>Routes scored for risk and reward</small></button>
@@ -353,21 +353,134 @@
       if (w === 'email') { closeSheet(); return window.freyaCue && freyaCue('He wants to draft a work email. Ask who it is to and what it needs to say, then propose it with propose_action so he can approve it.'); }
       if (w === 'focus') { try { const r = await act('neuro_mode', { mode: 'focus', minutes: 90 }); prefs.mode = { mode: r.mode, until: r.until }; renderModeBar(); say('Focus on for 90 minutes'); closeSheet(); } catch (e) { say(e.message); } }
     });
-    try { const d = await api('neuro=briefing'); const w = (d.items || []).filter(i => i.domain === 'work'); el.querySelector('#nx-wb').innerHTML = w.length ? `<ul class="nx-brief">${w.map(i => `<li><b>▤</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small></div></li>`).join('')}</ul>` : '<p class="nx-empty">No work commitments found today. Connect Google (JSE) to see your calendar here.</p>'; } catch (e) { fail(el.querySelector('#nx-wb'), e); }
+    commitList(el.querySelector('#nx-wcm'), { all: true });
+    try { const d = await api('neuro=briefing'); const w = (d.items || []).filter(i => i.domain === 'work'); el.querySelector('#nx-wb').innerHTML = w.length ? `<ul class="nx-brief">${w.map(i => `<li><b>▤</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, 'brief_work')}</div></li>`).join('')}</ul>` : '<p class="nx-empty">No work commitments found today. Connect Google (JSE) to see your calendar here.</p>'; } catch (e) { fail(el.querySelector('#nx-wb'), e); }
     screenChanged();
+  }
+
+  // ---------------- "Why?" on everything (reasoning, sources with dates, confidence, correct it) ----------------
+  const WHY = new Map(); let whyN = 0;
+  function whyBtn(w, item, kind, ref) {
+    if (!w) return '';
+    const k = 'w' + (++whyN); WHY.set(k, { w, item, kind, ref }); if (WHY.size > 400) WHY.delete(WHY.keys().next().value);
+    return `<button class="nx-whyb" data-why="${k}" aria-label="Why? ${esc(String(item || '').slice(0, 60))}">Why?</button>`;
+  }
+  const whenOf = t => { const d = new Date(t); return isNaN(d) ? String(t || '') : (/^\d{4}-\d\d-\d\d$/.test(String(t)) ? fmtDay(t) : ukTime(d)); };
+  function whySheet(k) {
+    const x = WHY.get(k); if (!x) return;
+    const w = x.w || {}, src = [].concat(w.sources || []);
+    const html = `<p class="nx-k">About</p><p class="nx-lead">${esc(x.item || '')}</p>
+      <p class="nx-k">Her reasoning</p><p>${esc(w.reason || 'Read directly from your records.')}</p>
+      <p class="nx-k">Evidence</p>${src.length ? `<ul class="nx-ledger">${src.map(s => `<li><strong>${esc(s.label)}</strong><small>${s.at ? 'as of ' + esc(whenOf(s.at)) : ''}</small></li>`).join('')}</ul>` : '<p class="nx-small">No stored evidence for this item.</p>'}
+      <p class="nx-k">How sure she is</p><p><i class="nx-conf ${esc(w.confidence || 'medium')}">${esc(w.confidence || 'medium')} confidence</i></p>
+      <p class="nx-k">Not right?</p><form class="nx-inline" id="nx-whyf"><input maxlength="600" placeholder="Tell Freya what is wrong" aria-label="Correct it" required><button>Correct it</button></form>
+      <p class="nx-small">Your correction is saved to her memory so she gets it right next time.</p>`;
+    const back = sheetKey;
+    openSheet('Why?', html, el => {
+      el.querySelector('#nx-whyf').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('input'); try { await act('why_correct', { kind: x.kind || 'item', ref: x.ref != null ? String(x.ref) : null, item: x.item, correction: i.value }); say('Thanks. Freya will remember that.'); closeSheet(); if (back) openSpace(back); else render(); } catch (er) { say(er.message); } };
+    });
+  }
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-why]'); if (!b) return; e.preventDefault(); e.stopPropagation(); whySheet(b.dataset.why); }, true);
+
+  // ---------------- commitments ("I'll send that email on Thursday") ----------------
+  function cmRow(c) {
+    return `<div class="nx-cm ${c.overdue ? 'over' : ''} ${c.status !== 'open' ? 'closed ' + esc(c.status) : ''}" data-cid="${c.id}">
+      <button class="tick" data-cd="${c.id}" aria-label="${c.status === 'open' ? 'Mark done' : 'Reopen'}">${c.status === 'done' ? '✓' : c.status === 'open' ? '○' : '·'}</button>
+      <div class="t"><span>${esc(c.what)}</span><small>${c.due_label ? (c.overdue ? 'Overdue · ' : '') + esc(c.due_label) : 'No date'}${c.who ? ' · ' + esc(c.who) : ''}${c.status !== 'open' ? ' · ' + esc(c.status) : ''}</small></div>
+      <div class="a">${whyBtn(c.why, c.what, 'commitment', c.id)}<button class="more" data-co="${c.id}" aria-label="Options">⋯</button></div></div>`;
+  }
+  let cmCache = { open: [], closed: [] };
+  async function commitList(el, opts = {}) {
+    if (!el) return;
+    try {
+      const d = await api('neuro=commitments'); cmCache = d;
+      const open = opts.all ? d.open : d.open.slice(0, 5);
+      const t = $('nx-cmtag'); if (t && !opts.all) t.textContent = d.counts.overdue ? d.counts.overdue + ' overdue' : d.counts.open ? d.counts.open + ' open' : 'Freya keeps track';
+      el.innerHTML = (open.length ? open.map(cmRow).join('') : `<p class="nx-empty">Nothing tracked yet. Say or type what you'll do ("I'll send that email on Thursday") and Freya keeps track, nudges you before it's due and checks after.</p>`) +
+        (opts.all && d.closed.length ? `<p class="nx-k">Recently</p>${d.closed.slice(0, 10).map(cmRow).join('')}` : '') +
+        `<form class="nx-inline nx-cmf"><input maxlength="300" placeholder="I'll… e.g. call mum tomorrow" aria-label="Add a commitment" required><button>Track</button></form>` +
+        (!opts.all && d.open.length > 5 ? `<button class="link" data-cmall>All ${d.open.length} commitments</button>` : (!opts.all && d.open.length ? '<button class="link" data-cmall>All commitments</button>' : ''));
+      el.querySelector('.nx-cmf').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('input'); try { const r = await act('commit_add', { text: i.value, source: 'typed' }); say(r.duplicate ? 'Already tracking that' : r.confirm); commitList(el, opts); } catch (x) { say(x.message); } };
+      el.querySelectorAll('[data-cd]').forEach(b => b.onclick = async () => { const c = d.open.concat(d.closed).find(x => String(x.id) === b.dataset.cd); try { await act('commit_update', { id: c.id, status: c.status === 'open' ? 'done' : 'open' }); say(c.status === 'open' ? 'Kept ✓' : 'Reopened'); commitList(el, opts); } catch (x) { say(x.message); } });
+      el.querySelectorAll('[data-co]').forEach(b => b.onclick = () => commitSheet(+b.dataset.co));
+      const all = el.querySelector('[data-cmall]'); if (all) all.onclick = () => go('work');
+    } catch (e) { fail(el, e); }
+  }
+  const loadCommitments = () => commitList(cb('nx-commit'));
+  window.addEventListener('freya:commitments', () => { if (page === 'home') loadCommitments(); if (sheetKey === 'work') refresh('work'); });
+  async function commitSheet(id) {
+    let c = cmCache.open.concat(cmCache.closed).find(x => x.id === id);
+    if (!c) { try { const d = await api('neuro=commitments'); cmCache = d; c = d.open.concat(d.closed).find(x => x.id === id); } catch (e) {} }
+    if (!c) { say('That commitment is no longer here.'); return; }
+    const due = c.due_label ? (c.overdue ? 'Was due ' : 'Due ') + c.due_label : 'No date yet';
+    openSheet('Commitment', `<p class="nx-lead">${esc(c.what)}</p><p class="nx-small">${esc(due)}${c.who ? ' · ' + esc(c.who) : ''} · ${esc(c.status)}</p>${c.quote ? `<p class="nx-small">You said: “${esc(c.quote)}”</p>` : ''}${whyBtn(c.why, c.what, 'commitment', c.id)}
+      <p class="nx-k">${c.due_at && new Date(c.due_at) < new Date() && c.status === 'open' ? 'Did you do it?' : 'Update'}</p>
+      <div class="nx-row2"><button data-s="done">Done</button><button class="ghost" data-s="missed">Missed</button><button class="ghost" data-s="dropped">Drop</button></div>
+      <form class="nx-inline" id="nx-cmr"><input maxlength="600" placeholder="What happened? Or a new time" aria-label="Reply"><button>Reply</button></form>
+      <p class="nx-small" id="nx-cmr-out"></p><button class="link" id="nx-cm-del">Delete</button>`, el => {
+      el.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => { try { await act('commit_update', { id, status: b.dataset.s }); say(b.dataset.s === 'done' ? 'Kept ✓' : 'Updated'); closeSheet(); render(); } catch (e) { say(e.message); } });
+      el.querySelector('#nx-cmr').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('input'); if (!i.value.trim()) return; try { const r = await act('commit_reply', { id, text: i.value }); el.querySelector('#nx-cmr-out').textContent = r.reply || r.error || ''; i.value = ''; if (r.ok) setTimeout(() => { closeSheet(); render(); }, 1400); } catch (x) { say(x.message); } };
+      el.querySelector('#nx-cm-del').onclick = async () => { if (!confirm('Delete this commitment?')) return; try { await act('commit_update', { id, remove: true }); closeSheet(); render(); } catch (e) { say(e.message); } };
+    });
+  }
+
+  // ---------------- low-input start (new accounts): one quick win, no forms ----------------
+  async function loadStart() {
+    const el = $('nx-start'); if (!el) return;
+    try {
+      const [ob, cm] = await Promise.all([fetch('/api/onboarding', { cache: 'no-store' }).then(r => r.json()).catch(() => ({})), api('neuro=commitments').catch(() => ({ open: [] }))]);
+      const fresh = ob.configured && ob.status !== 'complete';
+      const notif = 'Notification' in window && Notification.permission !== 'granted' && $('notify');
+      const win = !cm.open.length ? { t: 'Tell Freya one thing you need to do this week', s: 'She tracks it and nudges you. Type it in Commitments below, or just say it.', b: 'Say it', f: () => { window.freyaCue ? freyaCue('They tapped the quick win: ask, in one short line, what is one thing they need to get done this week. When they answer, call track_commitment.') : $('orb').click(); } }
+        : notif ? { t: 'Turn on nudges', s: 'So Freya can remind you before things are due. Nothing else, no spam.', b: 'Turn on', f: () => $('notify').click() }
+        : { t: 'Two minutes on your week', s: 'Talk it through and Freya picks up what you commit to.', b: 'Talk', f: () => window.freyaCue && freyaCue('They tapped "two minutes on your week". Ask what is coming up this week, one question at a time; track anything they commit to.') };
+      if (!fresh && cm.open.length && !notif && (+localStorage.getItem('nx-start-seen') || 0) > 5) { el.hidden = true; return; }
+      localStorage.setItem('nx-start-seen', String((+localStorage.getItem('nx-start-seen') || 0) + 1));
+      el.hidden = false;
+      el.innerHTML = `<div class="nx-card-h"><h2>${fresh ? 'Start in two minutes' : 'One quick win'}</h2><span class="nx-tag">No forms</span></div>` +
+        (fresh ? `<p class="nx-small">No long setup. Tap the orb and talk for two minutes, or skip it: Freya learns as you go.</p><div class="nx-row2"><button id="nx-st-talk">Talk to Freya</button><button class="ghost" id="nx-st-skip">Skip, learn as I go</button></div><p class="nx-k">Quick win</p>` : '') +
+        `<div class="nx-win"><div><strong>${esc(win.t)}</strong><small>${esc(win.s)}</small></div><button class="ghost sm" id="nx-st-win">${esc(win.b)}</button></div>`;
+      $('nx-st-win').onclick = win.f;
+      if (fresh) {
+        $('nx-st-talk').onclick = () => $('orb').click();
+        $('nx-st-skip').onclick = async () => { try { const r = await fetch('/api/onboarding', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'quickstart' }) }); if (!r.ok) throw new Error('That did not work.'); say("You're set. Freya learns as you go."); setTimeout(() => location.reload(), 600); } catch (e) { say(e.message); } };
+      }
+    } catch (e) { el.hidden = true; }
+  }
+
+  // ---------------- weekly review: "Your week with Freya" ----------------
+  async function loadReview(rebuild) {
+    const el = cb('nx-review'); if (!el) return;
+    try {
+      const d = rebuild ? await act('review_build') : await api('neuro=review');
+      const t = $('nx-rvtag'); if (t) t.textContent = d.week ? d.week.label + (d.week.partial ? ' · so far' : '') : 'Real numbers only';
+      const sec = x => `<div class="nx-rvs"><div class="h"><strong>${esc(x.title)}</strong>${whyBtn(x.why, x.title + ' this week', 'review_' + x.key)}</div><div class="nx-rvf">${x.facts.map(f => `<div><b>${esc(String(f.value))}</b><span>${esc(f.label)}</span>${f.sub ? `<small>${esc(f.sub)}</small>` : ''}</div>`).join('')}</div>${(x.items || []).length ? `<ul class="nx-ledger">${x.items.map(i => `<li${i.id ? ` data-rc="${i.id}" role="button" tabindex="0"` : ''}>${esc(i.text)}${i.status ? ` <i class="nx-chip ${esc(i.status === 'open' ? 'pending' : 'denied')}">${esc(i.status === 'open' ? 'overdue' : i.status)}</i>` : ''}</li>`).join('')}</ul>` : ''}</div>`;
+      el.innerHTML = `<p class="nx-rvhead">${esc(d.headline)}</p>` + d.sections.map(sec).join('') +
+        (d.learned.length ? `<p class="nx-k">What Freya learned about you this week</p>${d.learned.map(l => `<div class="nx-obs" data-lk="${esc(l.kind)}" data-lid="${l.id}"><p class="t">${esc(l.text)}</p><div class="nx-row2"><button class="ghost sm" data-ok>That's right</button><button class="ghost sm" data-fix>Correct it</button></div></div>`).join('')}` : '') +
+        (d.focus.length ? `<p class="nx-k">Focus for next week</p><ol class="nx-focus">${d.focus.map(f => `<li>${esc(f.text)}${whyBtn(f.why, f.text, 'review_focus')}</li>`).join('')}</ol>` : '') +
+        (d.left_out.length ? `<p class="nx-small nx-warn">Left out (no real data): ${d.left_out.map(x => esc(x.label) + ' (' + esc(x.reason) + ')').join(', ')}</p>` : '') +
+        `<p class="nx-small">${esc(d.note)}</p><div class="nx-row2"><button class="ghost" id="nx-rv-talk">Talk it through</button><button class="ghost" id="nx-rv-new">Refresh</button></div>`;
+      el.querySelectorAll('[data-rc]').forEach(li => li.onclick = () => commitSheet(+li.dataset.rc));
+      el.querySelectorAll('[data-lid]').forEach(a => {
+        a.querySelector('[data-ok]').onclick = async () => { try { await act('why_confirm', { kind: a.dataset.lk, id: +a.dataset.lid, item: a.querySelector('.t').textContent }); a.querySelector('.nx-row2').innerHTML = '<p class="nx-small">Confirmed ✓</p>'; } catch (e) { say(e.message); } };
+        a.querySelector('[data-fix]').onclick = () => { const t = a.querySelector('.t').textContent; a.querySelector('.nx-row2').innerHTML = `<form class="nx-inline"><input maxlength="600" placeholder="What's actually true?" aria-label="Correct it" required><button>Save</button></form>`; a.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await act('why_correct', { kind: a.dataset.lk, ref: a.dataset.lid, item: t, correction: a.querySelector('input').value }); a.querySelector('form').outerHTML = '<p class="nx-small">Corrected ✓ Freya will remember.</p>'; } catch (x) { say(x.message); } }; };
+      });
+      $('nx-rv-new').onclick = () => { el.innerHTML = '<p class="nx-load">Counting your week…</p>'; loadReview(true); };
+      $('nx-rv-talk').onclick = () => window.freyaCue && freyaCue('They opened "Your week with Freya". Call weekly_review and walk them through it in under a minute: the real numbers, one thing that went well, one that slipped, and the three focus items. Never add numbers that are not in it.');
+    } catch (e) { fail(el, e); }
   }
 
   // ---------------- vault ----------------
   function renderVault() {
-    root.innerHTML = card('nx-traj', 'Improvement or downfall?') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Vault records: documents and receipts</button>`;
+    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Improvement or downfall?') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Vault records: documents and receipts</button>`;
     $('nx-vaultsec').onclick = () => openSec('vault');
-    loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
+    loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
   }
   async function loadTraj() {
     const el = cb('nx-traj'); if (!el) return;
     try {
       const d = await api('neuro=trajectory');
-      const row = (x, cls) => `<li class="${cls}"><div class="l"><strong>${esc(x.label)}</strong><small>${esc(x.evidence)}</small></div><div class="v"><span>${esc(fmtVal(x.before, x.unit))}</span><i aria-hidden="true">→</i><b>${esc(fmtVal(x.now, x.unit))}</b></div><em class="${cls}">${esc(fmtChange(x))}</em></li>`;
+      const row = (x, cls) => `<li class="${cls}"><div class="l"><strong>${esc(x.label)}</strong><small>${esc(x.evidence)}</small></div><div class="v"><span>${esc(fmtVal(x.before, x.unit))}</span><i aria-hidden="true">→</i><b>${esc(fmtVal(x.now, x.unit))}</b></div><em class="${cls}">${esc(fmtChange(x))}</em>${whyBtn(x.why, x.label, 'trajectory')}</li>`;
       const P = d.period || {};
       el.innerHTML = `<div class="nx-verdict ${d.verdict === 'Improvement' ? 'up' : d.verdict === 'Downfall' ? 'down' : ''}"><strong>${esc(d.verdict)}</strong><small>${P.now_from ? esc(fmtRange(P.before_from, P.before_to)) + ' vs ' + esc(fmtRange(P.now_from, P.now_to)) : esc(P.now || '')}</small></div>` +
         (d.good.length ? `<p class="nx-k">The good</p><ul class="nx-traj">${d.good.map(x => row(x, 'good')).join('')}</ul>` : '') +
@@ -402,7 +515,7 @@
     try {
       const d = await api('neuro=learned');
       const L = prefs.learning || {};
-      el.innerHTML = `<div class="nx-pills"><span class="${L.conversations ? 'on' : ''}">Conversations ${L.conversations ? 'on' : 'off'}</span><span class="${L.checkins ? 'on' : ''}">Check-ins ${L.checkins ? 'on' : 'off'}</span><span class="${L.sleep ? 'on' : ''}">Sleep Focus ${L.sleep ? 'on' : 'off'}</span></div><p class="nx-small">Change these in Settings. No raw audio is ever kept.</p>` + (d.observations.length ? d.observations.map(o => `<article class="nx-obs" data-id="${o.id}"><p class="t">${esc(o.text)}</p><p class="nx-small">${esc(o.domain)} · ${esc(o.confidence)} confidence · ${ukTime(o.created_at)}</p>${o.evidence ? `<p class="nx-small">Evidence: ${esc(o.evidence)}</p>` : ''}<div class="nx-row2"><button class="ghost sm" data-e="${o.id}">Correct</button><button class="ghost sm" data-d="${o.id}">Delete</button></div></article>`).join('') : '<p class="nx-empty">Nothing yet. Freya only learns in the windows you allow.</p>');
+      el.innerHTML = `<div class="nx-pills"><span class="${L.conversations ? 'on' : ''}">Conversations ${L.conversations ? 'on' : 'off'}</span><span class="${L.checkins ? 'on' : ''}">Check-ins ${L.checkins ? 'on' : 'off'}</span><span class="${L.sleep ? 'on' : ''}">Sleep Focus ${L.sleep ? 'on' : 'off'}</span></div><p class="nx-small">Change these in Settings. No raw audio is ever kept.</p>` + (d.observations.length ? d.observations.map(o => `<article class="nx-obs" data-id="${o.id}"><p class="t">${esc(o.text)}</p><p class="nx-small">${esc(o.domain)} · ${esc(o.confidence)} confidence · ${ukTime(o.created_at)}${whyBtn({ reason: o.evidence ? 'Based on: ' + o.evidence : 'A pattern Freya noticed.', sources: [{ label: o.source || 'your conversations with Freya', at: o.created_at }], confidence: o.confidence }, o.text, 'observation', o.id)}</p>${o.evidence ? `<p class="nx-small">Evidence: ${esc(o.evidence)}</p>` : ''}<div class="nx-row2"><button class="ghost sm" data-e="${o.id}">Correct</button><button class="ghost sm" data-d="${o.id}">Delete</button></div></article>`).join('') : '<p class="nx-empty">Nothing yet. Freya only learns in the windows you allow.</p>');
       el.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { try { await act('neuro_learned', { id: +b.dataset.d, remove: true }); loadLearned(); say('Deleted'); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const a = b.closest('.nx-obs'), t = a.querySelector('.t'); a.innerHTML = `<form class="nx-inline"><input maxlength="300" value="${esc(t.textContent)}" aria-label="Correct this"><button>Save</button></form>`; a.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await act('neuro_learned', { id: +a.dataset.id, text: a.querySelector('input').value }); loadLearned(); } catch (x) { say(x.message); } }; });
     } catch (e) { fail(el, e); }
@@ -623,8 +736,10 @@
     modeChanged: r => { prefs.mode = { mode: r.mode, until: r.until }; renderModeBar(); if (r.mode === 'emergency') emergencySheet(r.contacts); },
     page: () => page, prefs: () => prefs
   };
-  const start = new URLSearchParams(location.search).get('page');
-  setPage(start || 'home');
+  const qs = new URLSearchParams(location.search), start = qs.get('page');
+  setPage(qs.has('review') ? 'vault' : start || 'home');
+  if (qs.get('commit')) { const id = +qs.get('commit'); setTimeout(() => commitSheet(id), 700); }
+  if (qs.has('review') || qs.get('commit')) { const u = new URL(location.href); u.searchParams.delete('review'); u.searchParams.delete('commit'); history.replaceState(null, '', u.pathname + (u.search || '')); }
   loadPrefs();
   // When he unlocks, reload data-bound views.
   const lock = $('lock'); if (lock) new MutationObserver(() => { if (lock.hidden) { loadPrefs(); render(); } }).observe(lock, { attributes: true, attributeFilter: ['hidden'] });

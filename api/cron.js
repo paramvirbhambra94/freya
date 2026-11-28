@@ -59,9 +59,17 @@ module.exports = withUser(async (req, res) => {
   const testers = (await db('app_users?select=id,name,role,status&status=eq.active&role=neq.owner').catch(() => [])).filter(u => u.id !== OWNER_ID);
   const forTesters = async (fn) => { const r = {}; for (const u of testers) { try { r[u.id.slice(0, 8)] = await runAs({ uid: u.id, owner: false, role: u.role, name: u.name, first: firstName(u.name) }, fn); } catch (e) { r[u.id.slice(0, 8)] = 'error'; } } return r; };
   if (req.query && req.query.only === 'sections') { const others = await forTesters(() => SEC.tick(claim)); return runAs(ownerCtx(), () => ownerRun(req, res, others)); }
-  if (!(req.query && req.query.only)) { const others = await forTesters(async () => ({ sections: await SEC.tick(claim).catch(() => 'error'), convo: await CV.digest({ limit: 1 }).then(() => 'ok').catch(() => 'error') })); res.freyaTesters = others; }
+  if (!(req.query && req.query.only)) { const others = await forTesters(async () => ({ sections: await SEC.tick(claim).catch(() => 'error'), convo: await CV.digest({ limit: 1 }).then(() => 'ok').catch(() => 'error'), ...(await commitTick()) })); res.freyaTesters = others; }
   return runAs(ownerCtx(), () => ownerRun(req, res));
 });
+
+// Commitment nudges / "did you do it?" and the Sunday-evening weekly review: every account, inside its own context.
+async function commitTick() {
+  const r = {};
+  try { r.commit = await require('./_commit').tick(claim, sendPush); } catch (e) { r.commit = 'error'; }
+  try { r.review = await require('./_review').tick(claim, sendPush); } catch (e) { r.review = 'error'; }
+  return r;
+}
 
 async function ownerRun(req, res, othersSections) {
   const out = [];
@@ -79,6 +87,8 @@ async function ownerRun(req, res, othersSections) {
   // Conversation memory: digest one quiet conversation per tick (facts + rolling summary), prune old turns daily.
   let convo = null;
   try { convo = await CV.digest({ limit: 1 }); await CV.prune(claim); } catch (e) { convo = 'error'; }
+  const commits = await commitTick();
+  try { commits.gmail = await require('./_commit').fromSentMail(claim); } catch (e) { commits.gmail = 'error'; }
   try {
     const s = await lifeState();
     // Google: refresh calendar cache, then handle finished meetings (Meet notes -> memory, debrief offers)
@@ -96,7 +106,7 @@ async function ownerRun(req, res, othersSections) {
       if ((lt.weekday === 'Mon' && lt.min >= 240) || !s.profile.money_learned_week) { try { learn = await PL.weekly(); } catch (e) { learn = { error: 'learn_failed' }; } }
     }
     const subs = await db('push_subscriptions?select=endpoint');
-    if (!subs.length || !s.schedule) return res.status(200).json({ ok: true, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), skipped: !subs.length ? 'no subscriptions' : 'no schedule' });
+    if (!subs.length || !s.schedule) return res.status(200).json({ ok: true, commits, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), skipped: !subs.length ? 'no subscriptions' : 'no schedule' });
     const now = s.schedule.now, today = s.schedule.today, manual = !!s.private.manualUntil;
     const prayerHabit = n => s.habits.find(h => h.kind === 'prayer' && h.name.toLowerCase() === n);
     const salahNow = !!s.salahMode; // praying in front of the camera: nothing may buzz him
@@ -158,6 +168,6 @@ async function ownerRun(req, res, othersSections) {
         }
       } catch (e) { out.push('money_alerts_failed'); }
     }
-    return res.status(200).json({ ok: true, sent: out, sections, convo, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), testers: res.freyaTesters });
+    return res.status(200).json({ ok: true, sent: out, sections, convo, commits, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), testers: res.freyaTesters });
   } catch (e) { return res.status(500).json({ error: 'cron failed' }); }
 }

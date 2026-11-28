@@ -1112,3 +1112,23 @@ body[data-fx=deck] .fx-count,body[data-fx=clarify] .fx-count,body[data-fx=histor
 .fx-sheet-in>button{min-height:54px;border-radius:27px;margin-top:4px}
 @media (min-width:700px){.fx-slide{padding:32px 34px 34px}.fx-slide h2{font-size:25px}}
 .fx-prog{background:#080D17;box-shadow:0 12px 14px -6px #080D17}
+
+/* Jerome's feedback: commitments, weekly review, "Why?" (Neuro design system) */
+.nx-whyb{justify-self:start;align-self:flex-start;display:inline-flex;align-items:center;min-height:36px!important;padding:0 12px!important;margin:4px 0 0;border-radius:999px;border:1px solid #37d6cf55!important;background:transparent!important;color:var(--teal)!important;font-size:11.5px!important;letter-spacing:.02em;line-height:1;width:auto!important;flex:none}
+.nx-brief li .nx-whyb{margin-top:5px}
+.nx-traj li .nx-whyb{grid-column:1/-1;justify-self:start}
+.nx-conf{font-style:normal;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--slate)}
+.nx-conf.high{color:var(--good);border-color:#58d39b66}.nx-conf.medium{color:#ffc46b;border-color:#ffc46b66}.nx-conf.low{color:var(--bad);border-color:#ff8f7a66}
+.nx-cm{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:4px;border-bottom:1px solid #26374a80;padding:4px 0}
+.nx-cm .tick{background:none!important;border:0!important;color:var(--teal);font-size:18px;padding:0!important;min-height:40px;width:40px}
+.nx-cm .t{min-width:0}.nx-cm .t span{display:block;font-size:14px;overflow-wrap:anywhere}.nx-cm .t small{display:block;color:var(--sil);font-size:11.5px;margin-top:1px}
+.nx-cm .a{display:flex;align-items:center;gap:4px}.nx-cm .a .nx-whyb{margin:0}
+.nx-cm .more{background:none!important;border:0!important;color:var(--sil);min-height:40px;width:36px;padding:0!important;font-size:18px}
+.nx-cm.over .t small{color:#ffc46b}.nx-cm.closed .t span{color:var(--sil)}.nx-cm.done .t span{text-decoration:line-through}
+.nx-win{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #37d6cf33;border-radius:14px;padding:10px 12px;margin-top:6px}
+.nx-win strong{display:block;font-size:14px}.nx-win small{display:block;color:var(--sil);font-size:12px;margin-top:2px}.nx-win button{flex:none;width:auto!important}
+.nx-rvhead{font-size:16px;line-height:1.4;margin:2px 0 10px;color:var(--ice)}
+.nx-rvs{border-top:1px solid #26374a80;padding:10px 0}.nx-rvs .h{display:flex;align-items:center;justify-content:space-between;gap:8px}.nx-rvs .h strong{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--sil)}
+.nx-rvf{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:8px 0 2px}
+.nx-rvf>div{background:#0b1524;border-radius:12px;padding:8px 10px;min-width:0}.nx-rvf b{display:block;font-size:20px;color:var(--teal);font-weight:600;overflow-wrap:anywhere}.nx-rvf span{display:block;font-size:11.5px;color:var(--ice)}.nx-rvf small{display:block;font-size:11px;color:var(--sil)}
+.nx-focus{padding-left:20px;margin:4px 0}.nx-focus li{padding:4px 0;font-size:14px}.nx-focus li .nx-whyb{margin-left:6px}

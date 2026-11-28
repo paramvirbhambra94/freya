@@ -27,6 +27,8 @@ module.exports = withUser(async (req, res) => {
         const plan = b.plan && typeof b.plan === 'object' ? b.plan : null;
         if (!plan) return res.status(400).json({ error: 'No plan' });
         await setProfile('life_plan', clip(JSON.stringify(plan), 20000));
+        // Low-input start for invited accounts: no pledge/signature step; Freya learns the rest from conversation.
+        if (b.quick && !isOwner()) { await setProfile('onboarding_status', 'complete'); await setProfile('onboarding_completed_at', new Date().toISOString()); await setProfile('onboarding_style', 'quick'); return res.status(200).json({ ok: true, status: 'complete' }); }
         await setProfile('onboarding_status', 'awaiting_pledge');
         return res.status(200).json({ ok: true });
       }
@@ -47,6 +49,12 @@ module.exports = withUser(async (req, res) => {
         await setProfile('onboarding_completed_at', new Date().toISOString());
         return res.status(200).json({ ok: true });
       }
+      case 'quickstart': // "Skip, learn as I go" (invited accounts only; the owner's setup is never touched)
+        if (isOwner()) return res.status(403).json({ error: 'Not available on this account.' });
+        await setProfile('onboarding_status', 'complete');
+        await setProfile('onboarding_completed_at', new Date().toISOString());
+        await setProfile('onboarding_style', 'skipped');
+        return res.status(200).json({ ok: true, status: 'complete' });
       case 'reset':
         await setProfile('onboarding_status', 'not_started');
         return res.status(200).json({ ok: true });

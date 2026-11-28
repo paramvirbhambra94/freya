@@ -7,7 +7,7 @@
 const { webkit, chromium } = require('playwright');
 const { makeAuthenticator } = require('./webauthn-soft');
 const { sign } = require('../api/_auth');
-const ORIGIN = 'https://freya-black.vercel.app', LOCAL = 'http://127.0.0.1:8080';
+const ORIGIN = 'https://freya-black.vercel.app', LOCAL = process.env.LOCAL || 'http://127.0.0.1:8080';
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 const which = process.argv[2] || 'webkit';
 const NAME = 'E2E Tester ' + which + ' ' + Date.now().toString(36);

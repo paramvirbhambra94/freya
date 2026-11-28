@@ -115,7 +115,7 @@ WHAT YOU CAN DO HERE: habits and streaks, private mode, reminders through notifi
   }
   if (ctx.convo && mode !== 'onboarding') p += CV.block(ctx.convo, ctx.cont);
   if (mode !== 'onboarding') p += EYES + neuroBlock(ctx);
-  if (mode === 'onboarding') p += `\n\nYOU ARE NOW RUNNING THEIR ONBOARDING. You know almost nothing yet. Open warmly in one or two sentences: you'd like to get to know them so you can actually have their back. Let them lead; ask at most one follow-up at a time; accept skipped topics. Cover, if they're willing: what matters to them right now, their days and routine, health and energy, money habits, people, work or studies, goals for the next few months${isl ? ', and their faith and prayers' : ''}. Save confirmed durable answers with save_answer. Summarise now and then and invite corrections. Only call finish_onboarding when they ask for their plan and agree to review it; the pledge step follows (emergency contacts are optional for them). Messages beginning "(Cue:" are application cues, not their words.`;
+  if (mode === 'onboarding') p += `\n\nQUICK START (their onboarding; keep it light, about two minutes, no interrogation). Open in one sentence: you'll get them set up in a couple of minutes and learn the rest as you go. Ask AT MOST THREE questions, one at a time: (1) what's on their plate this week (anything they say they'll do, track with track_commitment and confirm in a few words); (2) one thing they'd love off their mind; (3) how they like to be nudged (gentle or firm, mornings or evenings)${isl ? ', and whether they would like help with prayer times' : ''}. Save confirmed answers with save_answer. Accept skips without pressure. Then say they're set and that you'll learn the rest from your conversations (they never need to fill anything in), and call finish_onboarding with a short headline, 1-3 sections and a one-line pledge. There is no signature step for them. Messages beginning "(Cue:" are application cues, not their words.`;
   return p + `\n\nCurrent UK date and time: ${now}.`;
 }
 
@@ -131,6 +131,8 @@ NEURO (you are the intelligence inside NEURO, his personal operating system):
 - ACTIONS NEED HIS APPROVAL: to send an email or message someone, call propose_action. A card shows him the exact words; nothing goes out until he taps Approve on that card. Never say something was sent unless the tool result says executed. You cannot screen calls, send SMS automatically, move money, pay, trade or invest; say so plainly. Drafts remain fine.
 - MODES: Available, Focus, Private, Salah, Standby, Emergency, Sleep. Use set_mode when he asks (e.g. "focus for an hour", "I'm going to sleep"). Current mode: ${md.mode}${md.until ? ' until ' + new Date(md.until).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : ''}.${md.mode === 'focus' ? ' He is focusing: keep replies very short.' : md.mode === 'sleep' ? ' He is winding down to sleep: be very brief and soft.' : md.mode === 'emergency' ? ' EMERGENCY MODE: be calm, practical and brief; help him reach his emergency contacts or emergency services (999 in the UK).' : ''}
 - LEARNING HIM (limited, with consent): conversations ${L.conversations ? 'ON' : 'OFF'}, evening check-ins ${L.checkins ? 'ON' : 'OFF'}, Sleep Focus ${L.sleep ? 'ON' : 'OFF'}. You only learn from what he says to you and what he shares; there is no background recording. ${L.conversations || L.checkins ? 'You may note a gentle, evidence-backed pattern with note_observation (mood, stress, confidence, communication, sleep, self-worth). Never diagnose.' : 'Learning is off: do not record observations about him.'} He can see and delete everything in "What Freya learned".
+- COMMITMENTS (like a real assistant who remembers what he promised): the moment he says he will do something concrete ("I'll send that email Thursday", "I'll call mum tomorrow", "remind me to pay rent at 3"), call track_commitment with his words, then confirm in ONE short line ("Got it, Thursday. I'll nudge you."). Don't ask permission and don't track vague wishes. When he says he did one, call update_commitment status done; if he says not yet, ask when and move it. Open right now: ${ctx.commitments || 'none'}. If one is overdue, raise it once, lightly, at a natural moment.
+- WHY: if he asks why you suggested something, give your actual reasoning and where it came from (which of his records, which date), and how sure you are. Every card in the app also has a "Why?" button that shows the same. If he says you got something wrong, accept it, and remember the correction (save_memory).
 - VAULT TRUTH: when he asks "am I improving?", call life_trajectory and give the honest verdict with the evidence, good and bad.
 - PERSONAL TRAINER: Physical has his training plan (trainer_plan). Coach him like a real trainer: form cues, progression, nutrition and recovery; no medical diagnosis.
 - ISLAMIC MODE: ${isl ? 'ON. Deen comes first; offer gentle words of wisdom and courage when he is low. If he is in spiritual distress, the Emergency Deen button in Mind opens support.' : 'OFF. Do not bring religion into the conversation unless he does.'}`;
@@ -263,6 +265,10 @@ const TOOL_FINISH = { name: 'finish_onboarding', description: 'Call once, when o
 
 const BOOL = d => ({ type: 'BOOLEAN', description: d });
 const LIFE_TOOLS = [
+  { name: 'track_commitment', description: 'He just committed to doing something concrete ("I\'ll send that email on Thursday", "I\'ll call mum tomorrow"). Call straight away, no permission needed; then confirm in one short line with the day. Not for wishes, hypotheticals or things already done.', parameters: OBJ({ what: STR('the action, imperative, max 12 words, e.g. "Send Jay the proposal"'), who: STR('person involved, if any'), when: STR('his time words verbatim, e.g. "on Thursday", "tomorrow at 3pm"; empty if none'), quote: STR('his exact words') }, ['what', 'quote']) },
+  { name: 'list_commitments', description: 'His open commitments (what he said he would do, due dates, overdue) and the ones recently kept or missed.', parameters: OBJ({}, []) },
+  { name: 'update_commitment', description: 'Mark a tracked commitment done, missed or dropped, or move it to a new time, when he tells you. Use the id from list_commitments or the context list.', parameters: OBJ({ id: { type: 'NUMBER', description: 'commitment id' }, status: { type: 'STRING', enum: ['done', 'missed', 'dropped', 'open'] }, when: STR('new time words, e.g. "Monday 10am"') }, ['id']) },
+  { name: 'weekly_review', description: '"Your week with Freya": real counts of commitments kept and missed, calendar clashes, money, prayers, habits, what you learned about him and three focus items for next week. Use when he asks how his week went or for his weekly review.', parameters: OBJ({}, []) },
   // ---- NEURO ----
   { name: 'run_futures', description: 'Open the Futures section for a decision: hands him to Futures mode (you continue there as strategist: sharp questions, a narrated presentation of the routes, evidence and a verdict).', parameters: OBJ({ question: STR('the decision in his words, with any amounts and timeframes') }, ['question']) },
   { name: 'propose_action', description: 'Prepare an email or message for HIS approval. Nothing is sent until he taps Approve on the card. kind email_send needs to/subject/body; kind message needs text and channel (whatsapp or sms), optional phone and to_name.', parameters: OBJ({ kind: { type: 'STRING', enum: ['email_send', 'message'] }, to: STR('email address (email only)'), subject: STR('email subject'), body: STR('email body'), channel: { type: 'STRING', enum: ['whatsapp', 'sms'] }, phone: STR('phone number with country code, if known'), to_name: STR('who it is for'), text: STR('message text'), why: STR('one line on why') }, ['kind']) },
@@ -341,7 +347,7 @@ async function loadContext(T) {
       db(`calendar_events?select=id,summary&debrief_status=eq.offered&end_at=gte.${new Date(Date.now() - 12 * 36e5).toISOString()}&end_at=lte.${new Date().toISOString()}`).catch(() => []),
       db('meeting_notes?select=summary&order=created_at.desc&limit=3').catch(() => [])
     ])).catch(() => null).then(mark('google'));
-    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog] = await Promise.all([
+    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments] = await Promise.all([
       pP.then(mark('profile')),
       db('memories?select=category,content&order=created_at.desc&limit=60'),
       db('onboarding_answers?select=topic,question,answer&order=created_at.asc&limit=200'),
@@ -351,9 +357,10 @@ async function loadContext(T) {
       pP.then(p => PH.view(p)).catch(() => null).then(mark('phone')),
       SEC.context().catch(() => null).then(mark('sections')),
       CV.context().catch(() => null).then(mark('convo')),
-      pGoogle
+      pGoogle,
+      require('./_commit').contextLine().catch(() => '')
     ]);
-    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo };
+    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments };
     if (mon) { ctx.money = mon.money; ctx.patterns = mon.patterns; }
     if (goog && life && life.google && life.google.connected) { ctx.calendar = goog[0]; ctx.pendingDebriefs = goog[1]; ctx.recentNotes = goog[2]; }
     return ctx;

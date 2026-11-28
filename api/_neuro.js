@@ -109,19 +109,35 @@ async function daily() {
   const habits = s.habits.filter(h => h.kind !== 'prayer' || islamicOn(p));
   return {
     date, private: !!s.private.on, mode: modeOf(p),
-    goals: goals.map(g => ({ id: g.id, title: g.title, done: g.done, date })),
+    goals: goals.map(g => ({ id: g.id, title: g.title, done: g.done, date, why: { reason: 'You set this as one of today\'s priorities.', sources: [{ label: 'Your priorities', at: g.updated_at || date }], confidence: 'high' } })),
     history: recent,
     habits: habits.map(h => ({ name: h.name, today: h.today, streak: h.streak })),
-    insights: s.private.on ? [] : habits.filter(h => !h.today && h.streak >= 3).slice(0, 3).map(h => ({ text: 'Protect your ' + h.name + ' streak today.', evidence: h.streak + ' consecutive logged days', source: 'habit records' }))
+    insights: s.private.on ? [] : habits.filter(h => !h.today && h.streak >= 3).slice(0, 3).map(h => ({ text: 'Protect your ' + h.name + ' streak today.', evidence: h.streak + ' consecutive logged days', source: 'habit records', why: { reason: `You have logged ${h.name} ${h.streak} days in a row and it is not logged yet today.`, sources: [{ label: 'Habit tracker', at: new Date().toISOString() }], confidence: 'high' } }))
   };
 }
 
 // ---------------- Cross-domain briefing ----------------
+const WHY_RULE = {
+  deen: 'Your next prayer from your masjid timetable (or calculated times), and how many prayers Freya verified today.',
+  work: 'Busy events left on your calendar today.',
+  finance: 'Bills due in the next 3 days and this month\'s spending against your usual pace, from your bank feed.',
+  physical: 'Yesterday\'s activity and your latest Sleep Focus session.',
+  mind: 'Late-night phone use and habit streaks that would break if you skip today.',
+  assistant: 'Actions Freya proposed that are waiting for your approval.',
+  commit: 'Something you told Freya you would do, due today or overdue.'
+};
 async function briefing() {
   const s = await lifeState(), p = s.profile, date = london().date, isl = islamicOn(p), mode = modeOf(p);
   if (s.private.on || mode.mode === 'private') return { date, private: true, items: [], links: [], mode };
   const items = [], links = [];
-  const add = (domain, text, evidence, level = 'info') => items.push({ domain, text, evidence, level });
+  const nowIso = new Date().toISOString();
+  // Every item carries its "why": the rule that produced it, the sources (with dates) and how sure she is.
+  const add = (domain, text, evidence, level = 'info', why) => items.push({ domain, text, evidence, level, why: why || { reason: WHY_RULE[domain] || 'Read directly from your records.', sources: [{ label: evidence, at: nowIso }], confidence: 'high' } });
+  try {
+    const CM = require('./_commit');
+    for (const c of (await CM.dueSoon(p)).filter(c => c.today || c.overdue).slice(0, 4))
+      add('commit', `${c.overdue ? 'Overdue' : c.all_day ? 'Today' : 'Due ' + new Date(c.due_at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}: ${c.what}`, c.quote ? `you said "${c.quote.slice(0, 90)}"` : 'commitment tracker', c.overdue ? 'watch' : 'info', c.why && { ...c.why, ref: c.id });
+  } catch (e) {}
   if (isl && s.schedule && s.schedule.next) {
     const n = s.schedule.next, done = s.habits.filter(h => h.kind === 'prayer' && DONE.includes(h.today)).length;
     add('deen', `Next: ${n.prayer[0].toUpperCase() + n.prayer.slice(1)} ${n.iqamah ? 'jama\'ah ' + n.iqamah : n.adhan} (${n.day}).`, `${done}/5 prayers verified today · ${s.schedule.mosque || 'calculated times'}`);
@@ -158,6 +174,7 @@ async function briefing() {
   if (pend.length) add('assistant', `${pend.length} action${pend.length > 1 ? 's' : ''} waiting for your approval.`, 'action ledger', 'watch');
   if (money && money.balances && money.this_month && money.this_month.usual_spend_to_date && money.this_month.spent > money.this_month.usual_spend_to_date * 1.2 && y && y.late_min >= 45)
     links.push({ text: 'Spending running hot and late nights: tired evenings are when impulse spends happen. Set a no-spend evening.', evidence: 'finance pace + phone late minutes' });
+  links.forEach(l => { l.why = l.why || { reason: 'Freya connected two of your own signals. This is a suggestion, not a fact.', sources: String(l.evidence).split(/ · | \+ /).map(label => ({ label, at: nowIso })), confidence: 'medium' }; });
   return { date, private: false, mode, items, links, sources: { calendar: s.google.connected, bank: !!(money && money.balances), phone: ph.length > 0, sleep: sl.length > 0 } };
 }
 
@@ -192,7 +209,7 @@ async function learnFromTurns(turns, opts = {}) {
   const mine = turns.filter(t => t.role === 'user' && t.mode !== 'guest' && String(t.text || '').length > 3);
   if (mine.length < 3) return 0;
   const known = await db('neuro_observations?select=text&order=created_at.desc&limit=60').catch(() => []);
-  const r = await gen([{ text: `From Eesah's OWN words below (one side of conversations with his assistant), note at most 3 gentle, evidence-backed patterns about mood, stress, confidence, communication, sleep, self-worth or routine. Never diagnose (no "anxiety disorder", "depression"), never guess intentions, no other people's private details. Skip anything already known.\nALREADY KNOWN:\n${known.map(k => '- ' + k.text).join('\n')}\nHIS WORDS:\n${mine.map(t => '- ' + t.text).join('\n').slice(-12000)}` }], LEARN_SCHEMA, { models: ['gemini-flash-lite-latest', 'gemini-flash-latest'], temperature: 0.2 }).catch(() => null);
+  const r = await gen([{ text: `From the user's OWN words below (one side of conversations with his assistant), note at most 3 gentle, evidence-backed patterns about mood, stress, confidence, communication, sleep, self-worth or routine. Never diagnose (no "anxiety disorder", "depression"), never guess intentions, no other people's private details. Skip anything already known.\nALREADY KNOWN:\n${known.map(k => '- ' + k.text).join('\n')}\nHIS WORDS:\n${mine.map(t => '- ' + t.text).join('\n').slice(-12000)}` }], LEARN_SCHEMA, { models: ['gemini-flash-lite-latest', 'gemini-flash-latest'], temperature: 0.2 }).catch(() => null);
   let n = 0;
   for (const o of (r && r.observations || []).slice(0, 3)) {
     if (!o.text) continue;
@@ -234,7 +251,7 @@ async function trajectory() {
   const cmp = (label, cur, prev, unit, higherBetter, evidence) => {
     if (cur == null || prev == null) return;
     const d = cur - prev, pct = prev ? Math.round(d / prev * 100) : null;
-    const item = { label, now: r1(cur), before: r1(prev), unit, change: pct != null ? pct + '%' : (d > 0 ? '+' : '') + r1(d), evidence };
+    const item = { label, now: r1(cur), before: r1(prev), unit, change: pct != null ? pct + '%' : (d > 0 ? '+' : '') + r1(d), evidence, why: { reason: `${label}: your last 7 days (${a0} to ${date}) against the 7 days before (${b0} to ${b1}). ${higherBetter ? 'Higher' : 'Lower'} is better; changes under 5% count as holding.`, sources: [{ label: evidence, at: new Date().toISOString() }], confidence: 'high' } };
     if (Math.abs(d) < Math.max(0.05 * Math.abs(prev), 0.5)) steady.push(item);
     else ((d > 0) === higherBetter ? good : bad).push(item);
   };
