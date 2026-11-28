@@ -7,10 +7,20 @@ if (process.env.GEMINI_API_KEY === 'test') {
   const real = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
     const u = String(url);
-    if (u.includes('generativelanguage.googleapis.com')) return new Response(JSON.stringify(u.includes('auth_tokens') ? { name: 'auth_tokens/test' } : { candidates: [{ content: { parts: [{ text: '{}' }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.includes('generativelanguage.googleapis.com')) { const b = String(opts && opts.body || ''); return new Response(JSON.stringify(u.includes('auth_tokens') ? { name: 'auth_tokens/test' } : { candidates: [{ content: { parts: [{ text: JSON.stringify(fakeGen(b)) }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); }
     if (/mawaqit|oauth2|googleapis|lunchflow/.test(u)) throw new Error('blocked external call: ' + u);
     return real(url, opts);
   };
+}
+// Canned structured replies for the Futures section so the deck can be exercised end to end (clearly fake content).
+function fakeGen(b) {
+  if (/FUTURES engine/.test(b)) {
+    const F = (b.match(/\bF\d+\b/g) || [])[0];
+    const rt = (name, p, s, f, h) => ({ name, summary: 'Test route ' + name, risk: 40, reward: 60, time_label: '6-9 months', months_to_result: 8, demands: ['Evenings'], hours_per_week: h, savings_per_month: 0, p_success: p, success_value: s, fail_value: f, volatility: 0.3, likely: 'ok', upside: 'up', downside: 'down', say: 'Test narration.', claims: [{ text: 'TEST fact from his answer', kind: 'fact', sources: F ? [F] : [], confidence: 'high', would_change: 'x' }, { text: 'TEST unsourced fact', kind: 'fact', sources: ['F999'], confidence: 'low', would_change: 'y' }, { text: 'TEST opinion', kind: 'opinion', sources: [], confidence: 'medium', would_change: 'z' }] });
+    return { framing: 'TEST decision', metric: { label: 'Money after 12 months', unit: '£' }, scanned: [{ name: 'Side gig', kept: true, reason: 'a' }, { name: 'Jump', kept: true, reason: 'b' }, { name: 'Stay', kept: true, reason: 'c' }, { name: 'Lottery', kept: false, reason: 'no' }], routes: [rt('Side gig', 0.6, 8000, -300, 10), rt('Jump', 0.35, 25000, -9000, 40), rt('Stay', 0.9, 0, -500, 0)], defaults: { hours_per_week: 10, savings_per_month: 0, timeline_months: 12, risk_appetite: 50 }, verdict: { route: 'Side gig', why: 'TEST why', steps: ['one', 'two', 'three'], would_change: 'x', confidence: 'medium' }, missing: ['TEST missing'], narration: { scan: 's', narrowing: 'n', comparison: 'c', evidence: 'e', levers: 'l', verdict: 'v' } };
+  }
+  if (/Before modelling this decision/.test(b)) return { framing: 'TEST decision', questions: [{ q: 'How many hours a week?', why: 'fit' }], known: [] };
+  return {};
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 function handlerFor(p) {

@@ -65,7 +65,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(await op.evaluate(() => window.freyaUser && window.freyaUser.owner === true), 'owner: signed in with his existing cookie, owner=true');
   ok(/Eesah/.test(await op.textContent('#n-greeting')), 'owner: greeting still says Eesah');
   ok(!(await op.evaluate(() => document.body.classList.contains('tester'))), 'owner: no tester restrictions on his screen');
-  await op.click('#n-nav [data-page="settings"]'); await op.waitForSelector('#nx-testers', { timeout: 5000 }).catch(() => {});
+  await op.click('#n-settings'); await op.waitForSelector('#nx-testers', { timeout: 5000 }).catch(() => {});
   ok(await visible(op, '#nx-testers'), 'owner: Settings shows the Testers card');
   await op.fill('#nx-invn', NAME); await op.click('#nx-invf button');
   await op.waitForSelector('#nx-invl', { timeout: 5000 }).catch(() => {});
@@ -109,13 +109,31 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   await tp.click('#n-nav [data-page="life"]'); await tp.waitForTimeout(300);
   ok(!(await tp.$('[data-space="finance"]')), 'invitee: Life has no Finance space');
   ok(/Mind/.test(await tp.textContent('#nx-root')) && !/Mind & Deen/.test(await tp.textContent('#nx-root')), 'invitee: Islamic Mode off by default (Mind, not Mind & Deen)');
-  await tp.click('#n-nav [data-page="settings"]'); await tp.waitForTimeout(600);
+  await tp.click('#n-settings'); await tp.waitForTimeout(600);
   ok(!(await tp.$('#nx-testers')) && !(await tp.$('#n-native')), 'invitee: no Testers admin, no Android settings');
   ok(!(await tp.$eval('#n-islamic', e => e.checked)), 'invitee: Islamic Mode toggle off');
   const st = await tp.evaluate(() => fetch('/api/state').then(r => r.json()));
   ok(!/OWNER_|Eesah|JSE|Tyseley/.test(JSON.stringify(st)), 'invitee: /api/state has none of the owner\'s data');
   const g = await tp.evaluate(() => fetch('/api/google/status').then(r => r.status)), m = await tp.evaluate(() => fetch('/api/money/summary').then(r => r.status));
   ok(g === 403 && m === 403, 'invitee: Google and money APIs refused (403)', g + ' ' + m);
+
+  // ---------- Futures section on the invitee's own account (real server + Postgres; Gemini stubbed) ----------
+  await tp.click('#n-nav [data-page="futures"]'); await tp.waitForTimeout(1200);
+  ok(await visible(tp, '#fx-form') && /0/.test(await tp.textContent('#fx-count')), 'futures: own section opens; counter starts from their own runs (0)', await tp.textContent('#fx-count'));
+  await tp.fill('#fx-q', 'Should I start a side business?'); await tp.evaluate(() => document.getElementById('fx-form').requestSubmit());
+  await tp.waitForSelector('#fx-cf', { timeout: 15000 }); await tp.fill('#fx-cf [data-i="0"]', '10 hours'); await tp.evaluate(() => document.getElementById('fx-cf').requestSubmit());
+  await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {});
+  const nsl = await tp.$$eval('#fx-track > .fx-slide', s => s.length).catch(() => 0);
+  ok(nsl === 9, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes, compare, evidence, levers, verdict)', nsl);
+  ok(await tp.$$eval('.fx-claim.assumption', c => c.some(x => /TEST unsourced fact/.test(x.textContent) && /Not backed/.test(x.textContent))), 'futures: an uncited "fact" is shown as an assumption');
+  await tp.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 30; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await tp.waitForTimeout(800);
+  ok((await tp.textContent('#fx-explain')).length > 10, 'futures: sliders re-run the simulation in WebKit');
+  await tp.click('#fx-savebtn'); await tp.waitForTimeout(1200); ok(await visible(tp, '.fx-tracking'), 'futures: saved and tracking');
+  const fl = await tp.evaluate(() => fetch('/api/futures').then(r => r.json()));
+  ok(fl.items.length === 1 && fl.items[0].saved && fl.lifetime_simulated === 6000 && !/OWNER_/.test(JSON.stringify(fl)), 'futures: list holds only their own saved future, with real run count', JSON.stringify(fl).slice(0, 200));
+  await tp.click('#fx-ck2'); await tp.waitForTimeout(400); await tp.click('.fx-sheet-in > button'); await tp.waitForTimeout(1000);
+  const fg = await tp.evaluate(id => fetch('/api/futures?view=get&id=' + id).then(r => r.json()), fl.items[0].id);
+  ok(fg.checkins && fg.checkins.length === 1 && fg.checkins[0].status === 'on_track', 'futures: weekly check-in stored against the prediction', JSON.stringify(fg.checkins));
 
   // ---------- iOS audio path (WebKit) ----------
   if (which === 'webkit') {
@@ -152,7 +170,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(/expired or was already used/.test(await xp.textContent('#inv-msg')), 'invite link cannot be used twice');
 
   // ---------- owner revokes ----------
-  await op.reload(); await op.waitForTimeout(1200); await op.click('#n-nav [data-page="settings"]'); await op.waitForTimeout(1500);
+  await op.reload(); await op.waitForTimeout(1200); await op.click('#n-settings'); await op.waitForTimeout(1500);
   op.on('dialog', d => d.accept());
   const li = op.locator('#nx-users li', { hasText: NAME }); await li.locator('[data-revoke]').click(); await op.waitForTimeout(1200);
   ok(/Switched off/.test(await li.textContent()), 'owner: tester shows as switched off');

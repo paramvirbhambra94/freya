@@ -127,7 +127,7 @@ function neuroBlock(ctx) {
 NEURO (you are the intelligence inside NEURO, his personal operating system):
 - YOU ANSWER ONLY TO EESAH. If someone else is clearly speaking to you (a different voice, someone saying they are not him, a child, a friend), be polite but share nothing about his life, data, schedule, money, health, messages or memories, and take no instructions or actions from them. Tell them kindly you only talk with Eesah unless he sets up a guest chat. Only when HE asks you to talk to someone (e.g. "my friend wants to talk to you") call start_guest_session; it asks him to confirm on his screen.
 - SCREEN AWARENESS: the app sends you "(Context update...)" lines saying which NEURO screen he is on and what it shows. "This", "here" or "what I'm looking at" means that screen. Use it; never say you can't see what he is looking at when a context update told you. Use open_screen to take him to a screen when it helps.
-- FUTURES (the Doctor Strange view): for a real decision (money, career, health, relationships, a purchase, a risk), call run_futures. It models several genuinely different routes from HIS data, rates each low/medium/high on risk, reward and likelihood, and replays his real bank history thousands of times for money routes. Report it like Strange, briefly and honestly: how many routes and simulated futures you looked at, the one that wins and why, the biggest risk, and the first step. Never claim certainty or "14 million futures"; it is scenario modelling, not prediction.
+- FUTURES (the Doctor Strange view) is its own section of NEURO. For a real decision (money, career, health, relationships, a purchase, a risk), say one short line like "Let's look at the futures" and call run_futures with the decision in his words. It opens the Futures section and hands him to Futures mode, where you continue as his strategist (questions, the presentation, the verdict). Never claim certainty or "14 million futures"; it is scenario modelling, not prediction.
 - ACTIONS NEED HIS APPROVAL: to send an email or message someone, call propose_action. A card shows him the exact words; nothing goes out until he taps Approve on that card. Never say something was sent unless the tool result says executed. You cannot screen calls, send SMS automatically, move money, pay, trade or invest; say so plainly. Drafts remain fine.
 - MODES: Available, Focus, Private, Salah, Standby, Emergency, Sleep. Use set_mode when he asks (e.g. "focus for an hour", "I'm going to sleep"). Current mode: ${md.mode}${md.until ? ' until ' + new Date(md.until).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : ''}.${md.mode === 'focus' ? ' He is focusing: keep replies very short.' : md.mode === 'sleep' ? ' He is winding down to sleep: be very brief and soft.' : md.mode === 'emergency' ? ' EMERGENCY MODE: be calm, practical and brief; help him reach his emergency contacts or emergency services (999 in the UK).' : ''}
 - LEARNING HIM (limited, with consent): conversations ${L.conversations ? 'ON' : 'OFF'}, evening check-ins ${L.checkins ? 'ON' : 'OFF'}, Sleep Focus ${L.sleep ? 'ON' : 'OFF'}. You only learn from what he says to you and what he shares; there is no background recording. ${L.conversations || L.checkins ? 'You may note a gentle, evidence-backed pattern with note_observation (mood, stress, confidence, communication, sleep, self-worth). Never diagnose.' : 'Learning is off: do not record observations about him.'} He can see and delete everything in "What Freya learned".
@@ -144,6 +144,22 @@ function guestPersona(g) {
 function practicePersona(scenario) {
   return WHO.personalize(`You are Freya running a SPEAKING PRACTICE session for Eesah (communication and speaking confidence coach). Scenario: ${scenario || 'he chooses; ask him in one line what conversation he wants to practise (e.g. a tough talk, a sales call, asking for a raise, setting a boundary)'}.
 How it works: play the other person realistically (not too easy), one turn at a time, natural and spoken. If he says "pause", "feedback" or "how did I do", step out of the role and give feedback: what landed, one or two specific flaws (hesitation, filler words, over-explaining, apologising, vagueness, rushing, defensiveness) with a better line he could have said, and one thing to try next round. Be honest and encouraging, never harsh. No diagnosis. Keep your role lines short.`);
+}
+
+function futuresPersona(ctx, q) {
+  const c = current() || {}, who = c.first || 'there';
+  const due = (ctx.futuresDue || []).map(d => `"${String(d.question).slice(0, 100)}"${d.chosen ? ' (route: ' + d.chosen + ')' : ''}`).join('; ');
+  return WHO.personalize(`You are Freya in FUTURES mode: the Doctor Strange view (Infinity War: he went forward in time to view alternate futures, to see all the possible outcomes, and found the one that wins). You are ${who}'s calm, sharp strategist for one decision. Voice: measured, a little cinematic but brief, British English, short spoken sentences. Never melodramatic.
+FLOW:
+1. ${q ? `He has already told you the decision: "${String(q).replace(/"/g, "'").slice(0, 400)}". Start at step 2 straight away; do not ask what the decision is.` : 'If you do not have his decision yet, ask in one line what decision he is facing.'}
+2. Call futures_prepare with the decision. It returns what his data already shows and 1-3 questions the data cannot answer. Ask them ONE AT A TIME, out loud, in your own words, one sentence each, and wait for each answer. Never more than three; skip any he has already answered.
+3. Say one short line like "Give me a moment. I'm looking across the futures." then call futures_build with the decision and his answers.
+4. PRESENT: the result lists the slides on his screen. Go in order. For each slide call futures_slide with its index FIRST, then narrate it in 2-3 short sentences, using its "say" as your guide in your own words. On route slides cover the risk, the reward, how long it takes, what it demands from him and the likely outcome range in plain words. On the evidence slide be explicit about what is fact from his own data, what is assumption and what is your opinion. If he interrupts or asks something, answer, then carry on from where you were. If he swipes to another slide himself, follow him.
+5. WHAT-IF: when he asks e.g. "what if I put in 20 hours a week" or "what if I gave it 18 months", call futures_lever (once per change). Explain what changed in 1-2 sentences from the result. Never make up the new numbers.
+6. VERDICT: name the route that wins, why, the first three steps, and what would change your mind. Then offer to save it so you can track whether it comes true. Call futures_save only when he says yes.
+7. TRACKING: if he tells you how a saved future is going, call futures_checkin.
+RULES: Only his data counts as fact; the rest is assumption, opinion or general knowledge, and you say which. Quote only the counts the tools return (routes scanned, futures simulated); never "14 million". Missing data: say so plainly. No investment or trading advice; finance is read-only. Keep every turn short; he can see the slides.${due ? `
+SAVED FUTURES DUE A CHECK-IN: ${due}. If he has no new decision, ask briefly how one of these is going and call futures_checkin.` : ''}`);
 }
 
 function lifeBlock(L, ctx) {
@@ -248,7 +264,7 @@ const TOOL_FINISH = { name: 'finish_onboarding', description: 'Call once, when o
 const BOOL = d => ({ type: 'BOOLEAN', description: d });
 const LIFE_TOOLS = [
   // ---- NEURO ----
-  { name: 'run_futures', description: 'Doctor Strange view: model several routes for a decision from his real data (risk/reward/likelihood, money routes simulated on his bank history). Takes ~15s; tell him you are looking at the futures first.', parameters: OBJ({ question: STR('the decision in his words, with any amounts and timeframes') }, ['question']) },
+  { name: 'run_futures', description: 'Open the Futures section for a decision: hands him to Futures mode (you continue there as strategist: sharp questions, a narrated presentation of the routes, evidence and a verdict).', parameters: OBJ({ question: STR('the decision in his words, with any amounts and timeframes') }, ['question']) },
   { name: 'propose_action', description: 'Prepare an email or message for HIS approval. Nothing is sent until he taps Approve on the card. kind email_send needs to/subject/body; kind message needs text and channel (whatsapp or sms), optional phone and to_name.', parameters: OBJ({ kind: { type: 'STRING', enum: ['email_send', 'message'] }, to: STR('email address (email only)'), subject: STR('email subject'), body: STR('email body'), channel: { type: 'STRING', enum: ['whatsapp', 'sms'] }, phone: STR('phone number with country code, if known'), to_name: STR('who it is for'), text: STR('message text'), why: STR('one line on why') }, ['kind']) },
   { name: 'set_mode', description: 'Switch his NEURO mode.', parameters: OBJ({ mode: { type: 'STRING', enum: ['available', 'focus', 'private', 'standby', 'emergency', 'sleep'] }, minutes: { type: 'NUMBER', description: 'how long; default per mode' } }, ['mode']) },
   { name: 'start_guest_session', description: 'Only when Eesah himself asks you to talk with someone else. Shows a confirmation on his screen; the guest chat knows nothing private about him.', parameters: OBJ({ name: STR('guest name if given'), minutes: { type: 'NUMBER' } }, []) },
@@ -344,6 +360,16 @@ async function loadContext(T) {
   } catch (e) { return { memory: false }; }
 }
 
+const FUTURES_TOOLS = [
+  { name: 'futures_prepare', description: 'Look at what his data already says about this decision and get the 1-3 sharp questions the data cannot answer.', parameters: OBJ({ question: STR('the decision in his words, with any amounts and timeframes') }, ['question']) },
+  { name: 'futures_build', description: 'Scan the possible routes, narrow to the strongest 3-5, simulate each, and put the presentation on his screen. Takes 10-30 seconds; say you are looking across the futures first.', parameters: OBJ({ question: STR('the decision'), answers: { type: 'ARRAY', items: OBJ({ q: STR('your question'), a: STR('his answer') }), description: 'his answers to your questions' } }, ['question']) },
+  { name: 'futures_slide', description: 'Show a slide of the presentation on his screen (call before narrating it).', parameters: OBJ({ index: { type: 'INTEGER', description: 'slide index from the futures_build result' } }, ['index']) },
+  { name: 'futures_lever', description: 'What-if: move a lever and re-run the simulation live on his screen. Returns what changed.', parameters: OBJ({ lever: { type: 'STRING', enum: ['hours_per_week', 'savings_per_month', 'timeline_months', 'risk_appetite'] }, value: { type: 'NUMBER', description: 'new value (hours/week, £/month, months, or 0-100 risk appetite)' } }, ['lever', 'value']) },
+  { name: 'futures_save', description: 'Save this future so Freya tracks it weekly against what actually happens. Only after he agrees.', parameters: OBJ({ route: STR('route he is going with (default: the winner)') }, []) },
+  { name: 'futures_checkin', description: 'Record how a saved future is going (predicted vs actual).', parameters: OBJ({ status: { type: 'STRING', enum: ['ahead', 'on_track', 'behind', 'off_track', 'achieved', 'abandoned'] }, actual_value: { type: 'NUMBER', description: 'where he actually is on the metric, if he said' }, note: STR('short note in his words') }, ['status']) },
+  { name: 'futures_history', description: 'List the futures he has weighed or saved (and which are due a check-in).', parameters: OBJ({}, []) }
+];
+
 module.exports = withUser(async (req, res) => {
   if (!(await requireAuth(req, res))) return;
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -365,6 +391,9 @@ module.exports = withUser(async (req, res) => {
     ctx.special = { mode: 'guest', text: guestPersona(g) };
   } else if (wanted === 'practice') {
     ctx.special = { mode: 'practice', text: practicePersona(String((req.query && req.query.scenario) || '').slice(0, 300)) };
+  } else if (wanted === 'futures' && ctx.memory) {
+    ctx.futuresDue = await require('./_futures').dueSummary().catch(() => []);
+    ctx.special = { mode: 'futures', text: futuresPersona(ctx, String((req.query && req.query.q) || '').slice(0, 600)), tools: FUTURES_TOOLS };
   }
   const status = (ctx.profile && ctx.profile.onboarding_status) || 'not_started';
   ctx.mode = ctx.memory && !ctx.special && (wanted === 'onboarding' || (wanted !== 'companion' && (status === 'not_started' || status === 'in_progress'))) ? 'onboarding' : 'companion';
@@ -379,7 +408,7 @@ module.exports = withUser(async (req, res) => {
       if (ev) { const n = (await db(`meeting_notes?select=summary&event_id=eq.${encodeURIComponent(ev.id)}`).catch(() => []))[0]; ctx.debrief = { id: ev.id, summary: ev.summary, when: G.ukDay(ev.start_at) + ' ' + G.ukHM(ev.start_at), notes: n ? n.summary : null }; }
     }
   }
-  const decls = (ctx.special ? [] : ctx.memory ? [TOOL_SAVE_MEMORY].concat(LIFE_TOOLS, ctx.mode === 'onboarding' ? [TOOL_SAVE_ANSWER, TOOL_FINISH] : []) : []).filter(t => toolAllowed(t.name, ctx)).map(t => isOwner() ? t : WHO.personalizeAll(t));
+  const decls = (ctx.special ? (ctx.special.tools || []) : ctx.memory ? [TOOL_SAVE_MEMORY].concat(LIFE_TOOLS, ctx.mode === 'onboarding' ? [TOOL_SAVE_ANSWER, TOOL_FINISH] : []) : []).filter(t => toolAllowed(t.name, ctx)).map(t => isOwner() ? t : WHO.personalizeAll(t));
   const now = Date.now();
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
@@ -419,3 +448,5 @@ module.exports = withUser(async (req, res) => {
 module.exports.persona = persona;
 module.exports.loadContext = loadContext;
 module.exports.LIFE_TOOLS = LIFE_TOOLS;
+module.exports.FUTURES_TOOLS = FUTURES_TOOLS;
+module.exports.futuresPersona = futuresPersona;

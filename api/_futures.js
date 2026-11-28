@@ -1,0 +1,245 @@
+// FUTURES: the Doctor Strange decision engine. He states a decision; Freya gathers what his own data says (every fact
+// numbered and tagged with where it came from), asks the sharp questions the data can't answer, scans the possible routes,
+// narrows to the strongest 3-5, and runs a seeded Monte Carlo on each (futures-model.js, same maths as the live sliders).
+// Honesty rules enforced here, not just asked for: a "fact" must cite a real fact id from his data or it is downgraded
+// to an assumption; missing data is stated; every "futures simulated" number is a count of runs actually done.
+const { db, clip, isOwner, london } = require('./_db');
+const FM = require('../futures-model');
+let gen = (...a) => require('./_sections').gen(...a);
+const _setGen = g => { gen = g; };
+const S = d => ({ type: 'STRING', description: d });
+const N = d => ({ type: 'NUMBER', description: d });
+const ARR = (items, d) => ({ type: 'ARRAY', items, description: d });
+const OBJ = (properties, required) => ({ type: 'OBJECT', properties, required: required || Object.keys(properties) });
+const EN = (vals, d) => ({ type: 'STRING', enum: vals, description: d });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RUNS = 2000;
+
+const SOURCES = {
+  bank: 'Your bank data', calendar: 'Your calendar', habits: 'Your habits', told: 'What you told Freya', learned: 'What Freya learned',
+  sections: 'Your Life sections', decisions: 'Your past decisions', plan: 'Your life plan', answers: 'Your answers just now', model: 'Bank replay (Monte Carlo)', general: 'General knowledge'
+};
+const ukDay = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' });
+
+// ---------------- his data, as numbered facts ----------------
+async function gather() {
+  const F = [], missing = [], used = {};
+  const add = (source, text) => { if (!text) return; used[source] = (used[source] || 0) + 1; F.push({ id: 'F' + (F.length + 1), source, text: clip(String(text).replace(/\s+/g, ' ').trim(), 360) }); };
+  let money = null;
+  try {
+    const { lifeState } = require('./_life');
+    const s = await lifeState();
+    if (s.habits && s.habits.length) add('habits', 'Habits: ' + s.habits.slice(0, 10).map(h => `${h.name} streak ${h.streak} days, ${h.last7}/7 last week`).join('; '));
+    if (s.profile && s.profile.life_plan) add('plan', String(s.profile.life_plan).slice(0, 360));
+  } catch (e) {}
+  try {
+    const M = require('./_money');
+    if (isOwner() && M.configured()) {
+      const d = await M.load(); const a = M.analyse(d); money = d;
+      add('bank', `Balance across accounts £${Math.round(a.balances.total).toLocaleString('en-GB')}`);
+      add('bank', `Usual month: income £${Math.round(a.usual.monthly_income)}, spending £${Math.round(a.usual.monthly_spend)}, net £${Math.round(a.usual.monthly_net)}`);
+      if (a.usual.by_category && a.usual.by_category.length) add('bank', 'Biggest spending categories: ' + a.usual.by_category.slice(0, 6).map(c => `${c.category} £${Math.round(c.monthly)}/mo`).join(', '));
+      if ((a.upcoming || []).length) add('bank', 'Bills coming up: ' + a.upcoming.slice(0, 5).map(u => `${u.name} £${Math.round(u.amount)}`).join(', '));
+      if (a.goal) add('bank', 'Savings goal: ' + a.goal.label);
+      const last = d.txs.length ? d.txs[d.txs.length - 1].date : null;
+      if (last && (Date.parse(london().date) - Date.parse(last)) > 3 * 864e5) missing.push(`Bank feed is stale (latest transaction ${last}), so money figures may be out of date`);
+    } else missing.push(isOwner() ? 'No bank connection, so money routes use your answers and general knowledge only' : 'Bank data is not connected on this account');
+  } catch (e) { missing.push('Bank data could not be read just now'); }
+  try {
+    const evs = await db(`calendar_events?select=summary,start_at&busy=eq.true&start_at=gte.${new Date().toISOString()}&start_at=lt.${new Date(Date.now() + 14 * 864e5).toISOString()}&order=start_at.asc&limit=40`);
+    if (evs.length) add('calendar', `${evs.length} busy commitments in the next 14 days, e.g. ` + evs.slice(0, 6).map(e => `${ukDay(e.start_at)} ${e.summary}`).join('; '));
+    else missing.push('No calendar data for the next two weeks');
+  } catch (e) { missing.push('No calendar connected'); }
+  try { const mems = await db('memories?select=category,content&order=created_at.desc&limit=24'); mems.forEach(m => add('told', `[${m.category}] ${m.content}`)); if (!mems.length) missing.push('Freya has no saved memories about you yet'); } catch (e) {}
+  try { const obs = await db('neuro_observations?select=text,confidence&status=neq.dismissed&order=created_at.desc&limit=10'); obs.forEach(o => add('learned', `${o.text} (${o.confidence} confidence)`)); } catch (e) {}
+  try {
+    const secs = await db('sections?select=key,status,config&status=eq.ready');
+    secs.forEach(s => { const c = s.config || {}; if (c.headline || (c.goals || []).length) add('sections', `${s.key}: ${c.headline || ''}${(c.goals || []).length ? ' Goals: ' + c.goals.slice(0, 3).map(g => g.title + (g.target ? ' (' + g.target + ')' : '')).join('; ') : ''}`); });
+    const ins = await db('section_insights?select=section,text,created_at&order=created_at.desc&limit=8');
+    ins.forEach(i => add('sections', `${i.section} insight (${ukDay(i.created_at)}): ${i.text}`));
+  } catch (e) {}
+  try {
+    const past = await db('neuro_futures?select=id,question,result,chosen,outcome,created_at&order=created_at.desc&limit=8');
+    past.forEach(p => { const v = p.result && (p.result.verdict ? p.result.verdict.route : p.result.recommended); add('decisions', `${ukDay(p.created_at)} weighed "${clip(p.question, 120)}"${v ? '; Freya backed ' + v : ''}${p.chosen ? '; you chose ' + p.chosen : ''}${p.outcome ? '; outcome: ' + clip(p.outcome, 120) : ''}`); });
+    const ck = await db('neuro_future_checkins?select=status,note,created_at&order=created_at.desc&limit=8').catch(() => []);
+    ck.forEach(c => add('decisions', `Check-in ${ukDay(c.created_at)}: ${c.status}${c.note ? ' — ' + clip(c.note, 120) : ''}`));
+  } catch (e) {}
+  return { facts: F, missing, used, money };
+}
+
+// ---------------- step 1: the sharp questions ----------------
+const CLARIFY = OBJ({
+  framing: S('the decision restated in one line'),
+  questions: ARR(OBJ({ q: S('one sharp question, spoken style, under 20 words'), why: S('what it changes in the analysis, under 15 words') }), '1-3 questions the data below cannot answer, most decisive first'),
+  known: ARR(S('a relevant thing his data already tells us, citing it like "F3"'), '0-4')
+});
+async function clarify(b) {
+  const question = clip(String(b.question || ''), 600).trim();
+  if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
+  const g = await gather();
+  const r = await gen([{ text: `You are Freya, a sharp strategist. Before modelling this decision, ask only what HIS DATA cannot answer and what would genuinely change the answer (money runway, hours available, timeline, what success means, what he can't lose). 1-3 questions, never more. Don't ask what the data already shows.\nDECISION: ${question}\nHIS DATA (numbered facts):\n${g.facts.map(f => `${f.id} [${f.source}] ${f.text}`).join('\n') || '(none)'}\nMISSING: ${g.missing.join('; ') || 'nothing notable'}` }], CLARIFY, { timeout: 20000, temperature: 0.4 });
+  return { ok: true, question, framing: r.framing || question, questions: (r.questions || []).slice(0, 3), known: (r.known || []).slice(0, 4), facts: g.facts.length, missing: g.missing };
+}
+
+// ---------------- step 2: scan, narrow, model ----------------
+const CLAIM = OBJ({
+  text: S('one claim, plain English'),
+  kind: EN(['fact', 'assumption', 'opinion', 'general'], 'fact = straight from HIS DATA (must cite ids); assumption = believed but not shown by his data; opinion = your judgement; general = general knowledge/research, not about him'),
+  sources: ARR(S('fact id such as F3'), 'ids from HIS DATA backing it; empty unless kind is fact'),
+  confidence: EN(['low', 'medium', 'high']),
+  would_change: S('what evidence would change this, short')
+});
+const ANALYSIS = OBJ({
+  framing: S('the decision in one line'),
+  metric: OBJ({ label: S('ONE outcome every route is measured on over the timeline, e.g. "Money position after 12 months" or "Fitness score (0-100)"'), unit: EN(['£', 'pts', '%', 'kg', 'h', 'x'], 'unit of the metric') }),
+  scanned: ARR(OBJ({ name: S('possible route'), kept: { type: 'BOOLEAN' }, reason: S('why kept or dropped, under 14 words') }), '8-12 possibilities considered, including the 3-5 kept routes and the do-nothing route'),
+  routes: ARR(OBJ({
+    name: S('short route name, matches a kept scanned item'), summary: S('what he would actually do, 1-2 sentences'),
+    risk: N('0-100 downside risk'), reward: N('0-100 upside'), time_label: S('how long until it pays off, e.g. "6-9 months"'), months_to_result: N('months until the outcome lands'),
+    demands: ARR(S('what it demands from him (time, money, nerve, skills)'), '2-4'),
+    hours_per_week: N('hours a week it needs from him (0 if none)'), savings_per_month: N('£ a month it needs him to put in (0 if none)'),
+    p_success: N('0-1 chance it works for HIM if he gives what it needs, honest'), success_value: N('metric value if it works'), fail_value: N('metric value if it does not'), volatility: N('0-1 how noisy the outcome is'),
+    likely: S('the likely outcome in one line'), upside: S('best realistic case'), downside: S('worst realistic case'),
+    say: S('what Freya says aloud on this route slide, 2-3 spoken sentences, no numbers lists'),
+    claims: ARR(CLAIM, '3-5 claims behind this route')
+  }), '3-5 strongest routes, genuinely different, including doing nothing if it is a real contender'),
+  defaults: OBJ({ hours_per_week: N('hours/week he can realistically give now'), savings_per_month: N('£/month he can realistically put aside now (0 if unknown)'), timeline_months: N('timeline he is thinking in, months'), risk_appetite: N('0-100 from what he said; 50 if unknown') }),
+  verdict: OBJ({ route: S('the route that wins, exact name'), why: S('why, 2-3 sentences citing his evidence'), steps: ARR(S('first concrete step'), 'exactly 3, in order'), would_change: S('what would make another route win'), confidence: EN(['low', 'medium', 'high']) }),
+  missing: ARR(S('data that would sharpen this but is not available'), '0-4'),
+  narration: OBJ({ scan: S('spoken: what you scanned, 2 sentences'), narrowing: S('spoken: why these routes survived, 2 sentences'), comparison: S('spoken: how they compare, 2 sentences'), evidence: S('spoken: what is fact vs assumption, 2 sentences'), levers: S('spoken: which lever matters most, 1-2 sentences'), verdict: S('spoken verdict, 2-3 sentences') })
+});
+const n = (v, d, a, b) => { v = typeof v === 'number' && isFinite(v) ? v : isFinite(+v) && v !== '' && v != null ? +v : d; return Math.min(b, Math.max(a, v)); };
+// Enforce the honesty rules on whatever the model returned.
+function validate(r, facts) {
+  const byId = Object.fromEntries(facts.map(f => [f.id, f]));
+  const routes = (r.routes || []).filter(x => x && x.name).slice(0, 5).map(x => ({
+    name: clip(x.name, 80), summary: clip(x.summary, 400), risk: Math.round(n(x.risk, 50, 0, 100)), reward: Math.round(n(x.reward, 50, 0, 100)),
+    time_label: clip(x.time_label, 40), months_to_result: n(x.months_to_result, 6, 0.25, 120), demands: (x.demands || []).slice(0, 4).map(d => clip(d, 160)),
+    hours_per_week: n(x.hours_per_week, 0, 0, 80), savings_per_month: n(x.savings_per_month, 0, 0, 100000),
+    p_success: n(x.p_success > 1 ? x.p_success / 100 : x.p_success, 0.5, 0.01, 0.99), success_value: n(x.success_value, 0, -1e9, 1e9), fail_value: n(x.fail_value, 0, -1e9, 1e9), volatility: n(x.volatility, 0.3, 0, 1),
+    likely: clip(x.likely, 240), upside: clip(x.upside, 240), downside: clip(x.downside, 240), say: clip(x.say, 600),
+    claims: (x.claims || []).slice(0, 6).map(c => {
+      const ids = [...new Set((c.sources || []).map(s => String(s).trim().toUpperCase()).filter(s => byId[s]))];
+      let kind = ['fact', 'assumption', 'opinion', 'general'].includes(c.kind) ? c.kind : 'assumption', note = null;
+      if (kind === 'fact' && !ids.length) { kind = 'assumption'; note = 'Not backed by your data, so shown as an assumption.'; }
+      const ev = kind === 'fact' ? ids.map(id => ({ id, source: byId[id].source, label: SOURCES[byId[id].source] || byId[id].source, text: byId[id].text })) : [];
+      return { text: clip(c.text, 300), kind, confidence: ['low', 'medium', 'high'].includes(c.confidence) ? c.confidence : 'medium', would_change: clip(c.would_change, 200), evidence: ev, sources: kind === 'general' ? [SOURCES.general] : [...new Set(ev.map(e => e.label))], note };
+    })
+  }));
+  const names = routes.map(x => x.name);
+  const scanned = (r.scanned || []).slice(0, 14).map(s => ({ name: clip(s.name, 80), kept: names.includes(s.name) || !!s.kept && names.some(nm => nm.toLowerCase() === String(s.name).toLowerCase()), reason: clip(s.reason, 140) }));
+  for (const nm of names) if (!scanned.some(s => s.name === nm)) scanned.push({ name: nm, kept: true, reason: 'One of the strongest routes' });
+  const d = r.defaults || {};
+  const defaults = FM.normLevers({ hours_per_week: n(d.hours_per_week, 10, 0, 60), savings_per_month: n(d.savings_per_month, 0, 0, 3000), timeline_months: n(d.timeline_months, 12, 1, 60), risk_appetite: n(d.risk_appetite, 50, 0, 100) });
+  const v = r.verdict || {};
+  const verdict = { route: names.includes(v.route) ? v.route : null, why: clip(v.why, 600), steps: (v.steps || []).slice(0, 3).map(s => clip(s, 200)), would_change: clip(v.would_change, 300), confidence: ['low', 'medium', 'high'].includes(v.confidence) ? v.confidence : 'medium' };
+  const metric = { label: clip((r.metric || {}).label || 'Outcome', 80), unit: ['£', 'pts', '%', 'kg', 'h', 'x'].includes((r.metric || {}).unit) ? r.metric.unit : 'pts' };
+  const nar = r.narration || {};
+  return { framing: clip(r.framing, 300), metric, scanned, routes, defaults, verdict, missing: (r.missing || []).slice(0, 4).map(m => clip(m, 200)), narration: Object.fromEntries(['scan', 'narrowing', 'comparison', 'evidence', 'levers', 'verdict'].map(k => [k, clip(nar[k], 600)])) };
+}
+// Bank replay: can he actually afford what each route asks him to put in? (owner with bank data only)
+function bankChecks(money, routes, timeline) {
+  if (!money) return { runs: 0, checks: [] };
+  const M = require('./_money'); let runs = 0; const checks = [];
+  const months = [3, 6, 12, 24].reduce((a, m) => Math.abs(m - timeline) < Math.abs(a - timeline) ? m : a, 6);
+  for (const rt of routes) {
+    if (!(rt.savings_per_month > 0)) continue;
+    const sim = M.simulate(money, { months, runs: 2000, monthly_change: -rt.savings_per_month, label: rt.name });
+    if (sim.error) continue; runs += sim.runs;
+    checks.push({ route: rt.name, runs: sim.runs, months, p_never_below_zero: sim.p_never_below_zero, end_median: sim.end_balance.median, text: `Replaying your real months ${sim.runs.toLocaleString('en-GB')} times: putting £${Math.round(rt.savings_per_month)}/month into this for ${months} months keeps you above £0 in ${sim.p_never_below_zero}% of futures (median end balance £${Math.round(sim.end_balance.median).toLocaleString('en-GB')}).` });
+  }
+  return { runs, checks };
+}
+async function analyse(b) {
+  const question = clip(String(b.question || ''), 600).trim();
+  if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
+  const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 4).map(a => ({ q: clip(a && a.q, 200), a: clip(a && a.a, 400) })).filter(a => a.a.trim());
+  const g = await gather();
+  answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
+  const raw = await gen([{ text: `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
+RULES: A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
+DECISION: ${question}
+HIS DATA (numbered facts):
+${g.facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
+NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4 });
+  const v = validate(raw, g.facts);
+  if (!v.routes.length) return { ok: false, error: 'Freya could not model routes for that. Try saying the decision another way.' };
+  const levers = FM.normLevers(b.levers, v.defaults);
+  const sim = FM.simulate(v.routes, levers, { runs: RUNS, defaults: v.defaults, seed: FM.hash(question) });
+  const bank = bankChecks(g.money, v.routes, levers.timeline_months);
+  for (const c of bank.checks) { const rt = v.routes.find(x => x.name === c.route); if (rt) rt.claims.unshift({ text: c.text, kind: 'fact', confidence: 'high', would_change: 'A change in your income or regular spending', evidence: [{ id: 'MC', source: 'model', label: SOURCES.model, text: `${c.runs} replays of your own bank history over ${c.months} months` }], sources: [SOURCES.bank, SOURCES.model], note: null }); }
+  if (!v.verdict.route) v.verdict.route = sim.winner;
+  const result = {
+    v: 2, question, ...v, answers, facts: g.facts.filter(f => usedIds(v).has(f.id)), facts_considered: g.facts.length, sources_used: Object.keys(g.used).map(k => SOURCES[k] || k), missing: [...new Set(v.missing.concat(g.missing))].slice(0, 6),
+    sim: { runs_total: sim.runs_total, runs_per_route: sim.runs_per_route, winner: sim.winner, levers: sim.levers }, bank_runs: bank.runs,
+    simulated_futures: sim.runs_total + bank.runs, scanned_count: v.scanned.length, model_agrees: sim.winner === v.verdict.route,
+    disclaimer: 'Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.'
+  };
+  const row = await db('neuro_futures', { method: 'POST', prefer: 'return=representation', body: { question, result, levers } }).catch(() => null);
+  return { ok: true, id: row && row[0] && row[0].id, created_at: row && row[0] && row[0].created_at, ...result };
+}
+function usedIds(v) { const s = new Set(); v.routes.forEach(r => r.claims.forEach(c => c.evidence.forEach(e => s.add(e.id)))); return s; }
+
+// ---------------- save, track, history ----------------
+function predicted(result, levers, route) {
+  const rts = (result.routes || []).filter(r => r.p_success != null);
+  if (!rts.length) return null;
+  const sim = FM.simulate(rts, levers || result.levers || (result.sim || {}).levers, { runs: RUNS, defaults: result.defaults, seed: FM.hash(result.question) });
+  const r = sim.routes.find(x => x.name === route) || sim.routes.find(x => x.name === sim.winner);
+  return r ? { route: r.name, p_success: r.p_success, p10: Math.round(r.p10), p50: Math.round(r.p50), p90: Math.round(r.p90), unit: (result.metric || {}).unit, metric: (result.metric || {}).label, months: sim.levers.timeline_months } : null;
+}
+async function save(b) {
+  if (!UUID.test(String(b.id))) return { ok: false, error: 'Unknown future' };
+  const row = (await db(`neuro_futures?select=id,result,levers&id=eq.${b.id}`))[0];
+  if (!row) return { ok: false, error: 'Unknown future' };
+  const levers = b.levers ? FM.normLevers(b.levers, row.result.defaults) : row.levers;
+  const route = b.chosen ? clip(String(b.chosen), 120) : (row.result.verdict && row.result.verdict.route) || null;
+  const pred = predicted(row.result, levers, route);
+  const next = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  await db(`neuro_futures?id=eq.${b.id}`, { method: 'PATCH', body: { saved: true, levers, chosen: route, status: 'tracking', next_checkin: next, prediction: pred } });
+  return { ok: true, saved: true, chosen: route, next_checkin: next, prediction: pred };
+}
+const CK = ['ahead', 'on_track', 'behind', 'off_track', 'abandoned', 'achieved'];
+async function checkin(b) {
+  if (!UUID.test(String(b.id))) return { ok: false, error: 'Unknown future' };
+  const status = String(b.status || '');
+  if (!CK.includes(status)) return { ok: false, error: 'Say whether you are ahead, on track, behind, off track, achieved or abandoned.' };
+  const row = (await db(`neuro_futures?select=id,result,prediction,created_at,chosen&id=eq.${b.id}`))[0];
+  if (!row) return { ok: false, error: 'Unknown future' };
+  const actual = b.actual_value === '' || b.actual_value == null || !isFinite(+b.actual_value) ? null : +b.actual_value;
+  const pred = row.prediction || null;
+  const weeks = Math.max(0, Math.round((Date.now() - Date.parse(row.created_at)) / (7 * 864e5)));
+  // Predicted vs actual: where on the predicted range he is (only when he gives a number in the metric's unit).
+  let vs = null;
+  if (pred && actual != null) vs = { actual, p10: pred.p10, p50: pred.p50, p90: pred.p90, position: actual < pred.p10 ? 'below the range' : actual > pred.p90 ? 'above the range' : actual >= pred.p50 ? 'upper half of the range' : 'lower half of the range' };
+  await db('neuro_future_checkins', { method: 'POST', body: { future_id: row.id, status, actual_value: actual, note: clip(b.note, 600) || null, predicted: pred, weeks } });
+  const done = ['achieved', 'abandoned'].includes(status);
+  await db(`neuro_futures?id=eq.${row.id}`, { method: 'PATCH', body: { status: done ? status : 'tracking', next_checkin: done ? null : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), outcome: clip(`${status.replace('_', ' ')}${actual != null ? ' at ' + actual : ''}${b.note ? ': ' + b.note : ''}`, 600) } });
+  return { ok: true, status, weeks, vs, next_checkin: done ? null : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10) };
+}
+async function list() {
+  const rows = await db('neuro_futures?select=id,question,result,chosen,outcome,created_at,saved,status,next_checkin,prediction&order=created_at.desc&limit=30');
+  const ck = await db('neuro_future_checkins?select=future_id,status,actual_value,note,created_at,weeks,predicted&order=created_at.desc&limit=200').catch(() => []);
+  const today = london().date;
+  const items = rows.map(r => ({ id: r.id, question: r.question, created_at: r.created_at, v: r.result && r.result.v || 1, verdict: r.result && (r.result.verdict ? r.result.verdict.route : r.result.recommended) || null, chosen: r.chosen, saved: !!r.saved, status: r.status || null, next_checkin: r.next_checkin, due: !!(r.saved && r.next_checkin && r.next_checkin <= today && r.status === 'tracking'), prediction: r.prediction || null, simulated: r.result && r.result.simulated_futures || 0, checkins: ck.filter(c => c.future_id === r.id).slice(0, 8) }));
+  const lifetime = rows.reduce((s, r) => s + (+(r.result && r.result.simulated_futures) || 0), 0);
+  return { items, due: items.filter(i => i.due).length, lifetime_simulated: lifetime };
+}
+async function get(id) {
+  if (!UUID.test(String(id))) return { ok: false, error: 'Unknown future' };
+  const r = (await db(`neuro_futures?select=id,question,result,chosen,outcome,created_at,saved,status,next_checkin,prediction,levers&id=eq.${id}`))[0];
+  if (!r) return { ok: false, error: 'Unknown future' };
+  const ck = await db(`neuro_future_checkins?select=status,actual_value,note,created_at,weeks,predicted&future_id=eq.${id}&order=created_at.desc`).catch(() => []);
+  return { ok: true, id: r.id, created_at: r.created_at, chosen: r.chosen, saved: !!r.saved, status: r.status, next_checkin: r.next_checkin, prediction: r.prediction, levers: r.levers, checkins: ck, ...r.result };
+}
+async function remove(id) {
+  if (!UUID.test(String(id))) return { ok: false };
+  await db(`neuro_futures?id=eq.${id}`, { method: 'DELETE' }); return { ok: true };
+}
+// For Freya's context and the Home card: futures he is tracking whose check-in is due.
+async function dueSummary() {
+  const today = london().date;
+  const rows = await db(`neuro_futures?select=id,question,chosen,next_checkin,prediction&saved=eq.true&status=eq.tracking&next_checkin=lte.${today}&order=next_checkin.asc&limit=5`).catch(() => []);
+  return rows;
+}
+module.exports = { gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };

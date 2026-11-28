@@ -14,7 +14,7 @@ const als = new AsyncLocalStorage();
 const OWNER_ID = 'e35a0000-0000-4000-8000-000000000001';
 const SCOPED = new Set(['profile', 'memories', 'onboarding_answers', 'pledges', 'emergency_contacts', 'habits', 'habit_logs',
   'convo_sessions', 'convo_turns', 'sections', 'section_items', 'section_insights', 'section_metrics', 'push_subscriptions',
-  'notifications_sent', 'neuro_actions', 'neuro_futures', 'neuro_observations', 'neuro_priorities', 'neuro_sleep', 'voice_usage',
+  'notifications_sent', 'neuro_actions', 'neuro_futures', 'neuro_future_checkins', 'neuro_observations', 'neuro_priorities', 'neuro_sleep', 'voice_usage',
   // owner-only integrations (also gated in code; scoped anyway)
   'calendar_events', 'meeting_notes', 'bank_accounts', 'bank_transactions', 'balance_history', 'merchant_rules', 'money_patterns',
   'money_predictions', 'day_signals', 'phone_days', 'phone_events']);

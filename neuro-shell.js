@@ -50,12 +50,11 @@
     const spaces = { physical: 'physical', finance: 'finance', mind: 'mind', islamic: 'mind', connect: 'connect', work: 'work' };
     if (spaces[p]) { setPage('life'); return openSpace(spaces[p]); }
     if (p === 'learned') { setPage('vault'); setTimeout(() => { const e = $('nx-learned'); e && e.scrollIntoView({ block: 'start' }); }, 300); return; }
-    if (p === 'futures') { setPage('home'); setTimeout(() => { const e = $('nx-fq'); e && e.focus(); }, 200); return; }
     if (p === 'approvals') { setPage('home'); return; }
     setPage(p);
   }
   function setPage(p) {
-    if (!['home', 'chat', 'life', 'vault', 'settings'].includes(p)) p = 'home';
+    if (!['home', 'chat', 'futures', 'life', 'vault', 'settings'].includes(p)) p = 'home';
     page = p; body.dataset.neuroPage = p; closeSheet(true);
     document.querySelectorAll('#n-nav button').forEach(b => b.dataset.page === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     $('textbar').hidden = p !== 'chat';
@@ -71,6 +70,7 @@
   function render() {
     if (page === 'home') return renderHome();
     if (page === 'chat') return renderChat();
+    if (page === 'futures') return window.freyaFutures ? freyaFutures.render(root) : (root.innerHTML = '<p class="nx-empty">Futures is loading…</p>');
     if (page === 'life') return renderLife();
     if (page === 'vault') return renderVault();
     if (page === 'settings') return renderSettings();
@@ -115,11 +115,12 @@
   // ---------------- home ----------------
   function renderHome() {
     root.innerHTML = card('nx-approvals', 'Waiting for you') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') +
-      `<section class="nx-card nx-fut" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag">Risk · Reward</span></div><form id="nx-ff"><label for="nx-fq" class="nx-lead">What decision are you weighing?</label><textarea id="nx-fq" rows="3" maxlength="600" placeholder="e.g. Save £1,200 by summer, or clear my card first?"></textarea><button type="submit">See the futures</button></form><div id="nx-fout"></div></section>` +
+      `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the one that wins, and why.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
       card('nx-prio', 'Priorities today');
     $('nx-approvals').hidden = true;
-    loadApprovals(); loadBrief(); loadPriorities(); loadLastFuture();
-    $('nx-ff').onsubmit = e => { e.preventDefault(); runFutures($('nx-fq').value); };
+    loadApprovals(); loadBrief(); loadPriorities(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
+    $('nx-fut-talk').onclick = () => { setPage('futures'); window.freyaFutures && freyaFutures.startVoice(''); };
+    $('nx-fut-open').onclick = () => setPage('futures');
   }
   async function loadBrief() {
     const el = cb('nx-brief'); if (!el) return;
@@ -169,7 +170,11 @@
   async function loadLastFuture() {
     try { const d = await api('neuro=futures'); if (d.runs && d.runs[0] && $('nx-fout') && !$('nx-fout').innerHTML) showFutures({ ...d.runs[0].result, id: d.runs[0].id, chosen: d.runs[0].chosen, old: d.runs[0].created_at }, true); } catch (e) {}
   }
-  function showFutures(r, quiet) {
+  // Legacy entry (old run_futures results): everything now lives in the Futures section.
+  function showFutures(r) { if (r && r.v === 2 && window.freyaFutures) return freyaFutures.showResult(r); setPage('futures'); }
+  let futDue = 0;
+  function futuresDue(n) { futDue = +n || 0; const t = $('nx-futdue'); if (t) { t.textContent = futDue ? futDue + ' check-in' + (futDue > 1 ? 's' : '') + ' due' : 'Doctor Strange view'; t.classList.toggle('due', !!futDue); } }
+  function showFuturesOld(r, quiet) {
     if (!quiet && page !== 'home') setPage('home');
     const out = $('nx-fout'); if (!out) return;
     if (!quiet && $('nx-fq')) $('nx-fq').value = r.question || '';
@@ -409,8 +414,9 @@
   }
   async function loadFHist() {
     const el = cb('nx-fhist'); if (!el) return;
-    try { const d = await api('neuro=futures'); el.innerHTML = d.runs.length ? `<ul class="nx-ledger">${d.runs.map(r => `<li><strong>${esc(r.question)}</strong><small>${ukTime(r.created_at)} · pick: ${esc(r.result.recommended || '')}${r.chosen ? ' · you chose: ' + esc(r.chosen) : ''}</small></li>`).join('')}</ul>` : '<p class="nx-empty">No decisions weighed yet.</p>'; }
-    catch (e) { fail(el, e); }
+    try { const d = await api('neuro=futures'); el.innerHTML = d.runs.length ? `<ul class="nx-ledger nx-fl">${d.runs.map(r => `<li data-fid="${esc(r.id)}" role="button" tabindex="0"><strong>${esc(r.question)}</strong><small>${ukTime(r.created_at)} · pick: ${esc((r.result.verdict && r.result.verdict.route) || r.result.recommended || '')}${r.chosen ? ' · you chose: ' + esc(r.chosen) : ''}</small></li>`).join('')}</ul><button class="link" id="nx-fh-open">Open Futures</button>` : '<p class="nx-empty">No decisions weighed yet.</p><button class="link" id="nx-fh-open">Open Futures</button>';
+    el.querySelectorAll('[data-fid], #nx-fh-open').forEach(li => li.onclick = () => setPage('futures'));
+    } catch (e) { fail(el, e); }
   }
   async function loadSleep() {
     const el = cb('nx-sleepv'); if (!el) return;
@@ -575,7 +581,7 @@
   $('nx-sheet-back').onclick = () => closeSheet();
 
   // ---------------- screen awareness: Freya always knows what he is looking at ----------------
-  const LABELS = { home: 'Home (briefing, futures, priorities)', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (improvement or downfall, what Freya learned, action ledger)', settings: 'Settings' };
+  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (improvement or downfall, what Freya learned, action ledger)', settings: 'Settings' };
   function visibleScreen() {
     const open = id => { const e = $(id); return e && !e.hidden ? e : null; };
     let e;
@@ -584,6 +590,7 @@
     if ((e = open('sect'))) return { label: 'Growth space: ' + (($('sect-title') || {}).textContent || ''), el: e };
     if ((e = open('nx-sheet'))) return { label: ($('nx-sheet-title').textContent || 'panel') + (sheetKey ? ' space' : ''), el: $('nx-sheet-body') };
     if ((e = open('card'))) return { label: 'Card on screen', el: e };
+    if (page === 'futures' && window.freyaFutures) return freyaFutures.screen();
     return { label: LABELS[page] || page, el: root };
   }
   window.freyaScreenCtx = () => {
@@ -612,7 +619,7 @@
     renderModeBar(); if (page === 'settings' || page === 'life') render();
   }
   window.freyaNeuro = {
-    go, showFutures, approvalCard, confirmGuest, specialEnded, refresh,
+    go, showFutures, approvalCard, confirmGuest, specialEnded, refresh, screenChanged, futuresDue,
     modeChanged: r => { prefs.mode = { mode: r.mode, until: r.until }; renderModeBar(); if (r.mode === 'emergency') emergencySheet(r.contacts); },
     page: () => page, prefs: () => prefs
   };

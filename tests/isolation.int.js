@@ -29,7 +29,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 const H = {
   auth: require('../api/auth/[action].js'), state: require('../api/state.js'), memory: require('../api/memory.js'), token: require('../api/token.js'),
-  onboarding: require('../api/onboarding.js'), prayers: require('../api/prayers.js'), push: require('../api/push.js'), google: require('../api/google/[action].js'), money: require('../api/money/[action].js')
+  onboarding: require('../api/onboarding.js'), prayers: require('../api/prayers.js'), push: require('../api/push.js'), google: require('../api/google/[action].js'), money: require('../api/money/[action].js'), futures: require('../api/futures.js')
 };
 async function call(name, { method = 'GET', query = {}, body, cookie = '' } = {}) {
   const req = { method, query, headers: { cookie }, body };
@@ -41,7 +41,7 @@ async function call(name, { method = 'GET', query = {}, body, cookie = '' } = {}
 }
 const jar = () => { const c = {}; return { add(set) { for (const s of set) { const [kv] = s.split(';'); const i = kv.indexOf('='); c[kv.slice(0, i)] = kv.slice(i + 1); } }, get: () => Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ') }; };
 const pg = async (path, opts = {}) => { const r = await realFetch(BASE + '/rest/v1/' + path, { method: opts.method || 'GET', headers: { 'content-type': 'application/json', prefer: opts.prefer || '' }, body: opts.body ? JSON.stringify(opts.body) : undefined }); const t = await r.text(); return t ? JSON.parse(t) : null; };
-const TABLES = ['profile', 'memories', 'onboarding_answers', 'pledges', 'emergency_contacts', 'habits', 'habit_logs', 'convo_sessions', 'convo_turns', 'sections', 'section_items', 'section_insights', 'section_metrics', 'push_subscriptions', 'notifications_sent', 'neuro_actions', 'neuro_futures', 'neuro_observations', 'neuro_priorities', 'neuro_sleep', 'calendar_events', 'meeting_notes', 'bank_accounts', 'bank_transactions', 'balance_history', 'merchant_rules', 'money_patterns', 'money_predictions', 'day_signals', 'phone_days', 'phone_events', 'passkeys'];
+const TABLES = ['profile', 'memories', 'onboarding_answers', 'pledges', 'emergency_contacts', 'habits', 'habit_logs', 'convo_sessions', 'convo_turns', 'sections', 'section_items', 'section_insights', 'section_metrics', 'push_subscriptions', 'notifications_sent', 'neuro_actions', 'neuro_futures', 'neuro_future_checkins', 'neuro_observations', 'neuro_priorities', 'neuro_sleep', 'calendar_events', 'meeting_notes', 'bank_accounts', 'bank_transactions', 'balance_history', 'merchant_rules', 'money_patterns', 'money_predictions', 'day_signals', 'phone_days', 'phone_events', 'passkeys'];
 const ownerSnapshot = async () => { const o = {}; for (const t of TABLES) { const rows = await pg(`${t}?user_id=eq.${OWNER}`); o[t] = JSON.stringify(rows.map(r => { const x = { ...r }; if (t === 'passkeys') { delete x.last_used_at; delete x.counter; } return x; }).sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)); } return o; };
 
 (async () => {
@@ -80,7 +80,7 @@ const ownerSnapshot = async () => { const o = {}; for (const t of TABLES) { cons
   const tc = T.get(); const seen = [];
   const t = async (name, opts) => { const x = await call(name, { ...opts, cookie: tc }); seen.push([name, opts, x]); return x; };
   const S = (action, b = {}) => t('state', { method: 'POST', body: { action, ...b } });
-  const owners = { action: (await pg(`neuro_actions?user_id=eq.${OWNER}&select=id`))[0].id, item: '11111111-2222-4333-8444-555555555555', sleep: (await pg(`neuro_sleep?user_id=eq.${OWNER}&select=id`))[0].id, obs: (await pg(`neuro_observations?user_id=eq.${OWNER}&select=id`))[0].id, prio: (await pg(`neuro_priorities?user_id=eq.${OWNER}&select=id`))[0].id };
+  const owners = { action: (await pg(`neuro_actions?user_id=eq.${OWNER}&select=id`))[0].id, item: '11111111-2222-4333-8444-555555555555', sleep: (await pg(`neuro_sleep?user_id=eq.${OWNER}&select=id`))[0].id, obs: (await pg(`neuro_observations?user_id=eq.${OWNER}&select=id`))[0].id, prio: (await pg(`neuro_priorities?user_id=eq.${OWNER}&select=id`))[0].id, future: (await pg(`neuro_futures?user_id=eq.${OWNER}&select=id`))[0].id };
   await t('state', {});
   for (const v of ['daily', 'preferences', 'briefing', 'learned', 'trajectory', 'futures', 'trainer', 'connect', 'finance', 'contacts', 'sleep', 'actions']) await t('state', { query: { neuro: v } });
   await t('state', { query: { neuro: 'salah_times', lat: '51.5', lng: '-0.1', tz: 'Europe/London' } });
@@ -101,6 +101,12 @@ const ownerSnapshot = async () => { const o = {}; for (const t of TABLES) { cons
   await t('onboarding', {}); for (const b of [{ action: 'start' }, { action: 'answer', topic: 'goals', answer: 'Rome answer' }, { action: 'plan', plan: { headline: 'Rome plan' } }, { action: 'pledge', text: 'I pledge', signature_png: 'data:image/png;base64,AAAA', contacts: [] }]) await t('onboarding', { method: 'POST', body: b });
   await t('prayers', {}); await t('prayers', { method: 'POST', body: { action: 'travel', lat: 51.5, lng: -0.12, label: 'London' } });
   await t('push', {}); await t('push', { method: 'POST', body: { action: 'subscribe', sub: { endpoint: 'https://push.example/rome-' + RUN + '' } } }); await t('push', { method: 'POST', body: { action: 'subscribe', sub: { endpoint: 'https://push.example/owner' } } }); await t('push', { method: 'POST', body: { action: 'test' } });
+  // ---- Futures section: tester sees only their own futures; owner futures can't be read, saved, checked in or deleted ----
+  for (const q of [{}, { view: 'due' }, { view: 'get', id: owners.future }]) await t('futures', { query: q });
+  for (const b of [{ action: 'clarify', question: 'Should I take the job?' }, { action: 'analyse', question: 'Should I take the job?', answers: [{ q: 'Hours?', a: '10' }] }, { action: 'save', id: owners.future, chosen: 'x' }, { action: 'checkin', id: owners.future, status: 'ahead', note: 'hijack' }, { action: 'remove', id: owners.future }]) await t('futures', { method: 'POST', body: b });
+  const fl = await t('futures', { query: {} }); ok('futures: tester list has no owner futures or runs', fl.status === 200 && !fl.body.items.some(i => i.id === owners.future || /OWNER/.test(i.question)) && fl.body.lifetime_simulated === 0 && fl.body.due === 0, fl.text);
+  const fg = await t('futures', { query: { view: 'get', id: owners.future } }); ok('futures: owner future unreadable by id', fg.body.ok === false, fg.text);
+  const fk = await t('token', { query: { mode: 'futures', q: 'Should I move?' } }); ok('futures: tester voice token in futures mode', fk.status === 200 && fk.body.token, fk.text);
   const tk = await t('token', { query: {} }); ok('tester: voice token minted (under cap)', tk.status === 200 && tk.body.token, tk.text);
   for (const a of ['status', 'calendar', 'mail_unread', 'draft', 'disconnect', 'start']) { const g = await t('google', { query: { action: a } }); ok('owner-only: google ' + a + ' refused', g.status === 403, g.text); }
   for (const a of ['summary', 'balances', 'sync', 'spending']) { const g = await t('money', { query: { action: a } }); ok('owner-only: money ' + a + ' refused', g.status === 403, g.text); }

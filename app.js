@@ -236,12 +236,15 @@ let pendingStop = null;
 function here() {
   return new Promise((res, rej) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => rej(new Error('location blocked')), { timeout: 15000, maximumAge: 600000 }) : rej(new Error('no location')));
 }
+let futuresHandoff = null;
+function doFuturesHandoff() { const q = futuresHandoff; futuresHandoff = null; if (q == null || !window.freyaFutures) return; if (window.freyaNeuro) freyaNeuro.go('futures'); freyaFutures.startVoice(q); }
 async function handleTool(f) {
   const a = f.args || {};
   try {
     // ---- NEURO tools ----
     const NX = window.freyaNeuro;
-    if (f.name === 'run_futures') { const r = await post('/api/state', { action: 'neuro_futures', question: a.question || '' }); if (r.ok && NX) NX.showFutures(r); return r.ok ? JSON.stringify({ routes: (r.routes || []).map(x => ({ name: x.name, risk: x.risk, reward: x.reward, likelihood: x.likelihood, first_step: x.first_step, simulation: x.simulation })), recommended: r.recommended, why: r.why, unknowns: r.unknowns, simulated_futures: r.simulated_futures, routes_considered: r.routes_considered, shown_on_screen: !!NX }).slice(0, 6000) : 'Futures unavailable: ' + (r.error || 'error'); }
+    if (/^futures_/.test(f.name)) return window.freyaFutures ? await freyaFutures.tool(f.name, a) : 'Futures is not available on this screen.';
+    if (f.name === 'run_futures') { const q = String(a.question || '').slice(0, 600); if (!window.freyaFutures) return 'Futures unavailable here.'; futuresHandoff = q; setTimeout(() => { if (futuresHandoff === q) doFuturesHandoff(); }, 6000); return 'Opening the Futures section now and switching to Futures mode, where you will continue as his strategist. Say nothing more now.'; }
     if (f.name === 'propose_action') {
       const params = a.kind === 'email_send' ? { to: a.to, subject: a.subject, body: a.body } : { channel: a.channel, phone: a.phone, to_name: a.to_name, text: a.text };
       const r = await post('/api/state', { action: 'action_propose', kind: a.kind, params, why: a.why });
@@ -390,6 +393,7 @@ function tokenQuery(isReconnect, handle, cont) {
   const sp = window.freyaSpecial;
   if (sp && sp.mode === 'guest') return '?guest=1';
   if (sp && sp.mode === 'practice') return '?mode=practice&scenario=' + encodeURIComponent(sp.scenario || '');
+  if (sp && sp.mode === 'futures') return '?mode=futures' + (sp.q ? '&q=' + encodeURIComponent(String(sp.q).slice(0, 600)) : '');
   let q = forceOnboarding ? '?mode=onboarding' : (briefPending && !isReconnect ? '?mode=brief' : (debriefPending && !isReconnect ? '?mode=debrief&event=' + encodeURIComponent(debriefPending) : ''));
   if (handle) q += (q ? '&' : '?') + 'resume=' + encodeURIComponent(handle);
   else if (cont) q += (q ? '&' : '?') + 'cont=' + encodeURIComponent(cont.why) + '&ago=' + cont.ago;
@@ -423,7 +427,10 @@ async function getToken(q) {
 }
 window.freyaPrefetch = prefetchToken;
 // NEURO: start a guest chat or a speaking-practice session (ends the current one first).
-window.freyaStartSpecial = sp => { if (active) stop(undefined, 'stopped'); window.freyaSpecial = sp; document.body.classList.toggle('guest-on', sp.mode === 'guest'); document.body.classList.toggle('practice-on', sp.mode === 'practice'); setTimeout(() => start(), 150); };
+window.freyaStartSpecial = sp => { if (active) stop(undefined, 'stopped'); window.freyaSpecial = sp; document.body.classList.toggle('guest-on', sp.mode === 'guest'); document.body.classList.toggle('practice-on', sp.mode === 'practice'); document.body.classList.toggle('futures-on', sp.mode === 'futures'); if (sp.mode === 'futures' && window.freyaFutures) freyaFutures.voiceStarted(); setTimeout(() => start(), 150); };
+window.freyaStopSession = () => { if (active || connecting) stop(undefined, 'stopped'); };
+// Typed words into the live session (e.g. from the Futures voice bar); starts her if needed.
+window.freyaSendText = t => { t = String(t || '').trim(); if (!t) return; if (!ws || ws.readyState !== 1 || !active) { if (!authed) return showLock(); pendingText = t; if (!active && !connecting) start(); return; } ws.send(JSON.stringify({ realtimeInput: { text: t } })); flushHim(); pushTurn('user', t); lastHerQ = null; caption(himEl, t, false, 7000); newHimTurn = true; setBusy(true); };
 window.freyaIsActive = () => active;
 // A cue for her (not his words): sent now if she's live, else she starts and gets it first.
 window.freyaCue = text => { if (!authed) return showLock(); if (ws && ws.readyState === 1 && active) { ws.send(JSON.stringify({ realtimeInput: { text: '(Cue, not his words: ' + text + ')' } })); setBusy(true); return; } pendingCue = text; if (!active && !connecting) start(); };
@@ -472,7 +479,7 @@ async function connect(isReconnect) {
       if (salahOn()) { if (sc.turnComplete) { turnDone = true; setBusy(false); } herBuf = ''; himBuf = ''; if (m.goAway && active) refresh(); return; } // silent: no captions, nothing saved
       if (sc.outputTranscription && sc.outputTranscription.text) { if (newHerTurn) flushHim(); caption(herEl, sc.outputTranscription.text, !newHerTurn, 9000); newHerTurn = false; newHimTurn = true; herBuf += sc.outputTranscription.text; }
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) { turnDone = false; playPcm(p.inlineData.data); }
-      if (sc.turnComplete) { turnDone = true; newHerTurn = true; setBusy(false); flushHim(); flushHer(); checkFinish(); }
+      if (sc.turnComplete) { turnDone = true; newHerTurn = true; setBusy(false); flushHim(); flushHer(); checkFinish(); if (futuresHandoff != null) setTimeout(() => { if (!sources.size) doFuturesHandoff(); else setTimeout(doFuturesHandoff, 1500); }, 300); }
     }
     if (m.goAway && active) refresh();
   };
@@ -499,6 +506,9 @@ async function connect(isReconnect) {
     sock.send(JSON.stringify({ realtimeInput: { text: '(Cue: ' + ME() + ' has handed the phone to his guest. Greet them in one short line and say they can ask you anything general.)' } })); setBusy(true);
   } else if (mode === 'practice') {
     sock.send(JSON.stringify({ realtimeInput: { text: '(Cue: speaking practice started. Begin as described, in one short line.)' } })); setBusy(true);
+  } else if (mode === 'futures') {
+    const sp = window.freyaSpecial || {};
+    sock.send(JSON.stringify({ realtimeInput: { text: '(Cue, not his words: Futures mode started. ' + (sp.present ? sp.present : sp.q ? 'Begin at step 2 now: call futures_prepare with his decision.' : 'Ask him in one short line what decision he is facing.') + ')' } })); setBusy(true);
   } else if (checkinPending) {
     checkinPending = false; history.replaceState(null, '', '/');
     sock.send(JSON.stringify({ realtimeInput: { text: '(Cue: ' + ME() + ' opened his evening check-in. In a soft, short way ask about his energy, mood, one win and what is on his mind, one question at a time. Listen more than you talk. If learning is on and something is clearly supported by what he says, note it with note_observation.)' } })); setBusy(true);
@@ -596,7 +606,7 @@ function stop(msg, reason) {
   if (window.freyaEyes) freyaEyes.close('session');
   if (active) { endConv(reason || 'dropped', document.hidden); if (lastHerQ && Date.now() - lastHerQ.at < 15 * 60e3) writeLS('freyaOpenQ', lastHerQ); lastHerQ = null; } // keepalive: the page may be going away
   active = false; setBusy(false); document.body.classList.remove('tooling');
-  if (window.freyaSpecial) { window.freyaSpecial = null; document.body.classList.remove('guest-on', 'practice-on'); if (window.freyaNeuro) freyaNeuro.specialEnded(); }
+  if (window.freyaSpecial) { const was = window.freyaSpecial.mode; window.freyaSpecial = null; document.body.classList.remove('guest-on', 'practice-on', 'futures-on'); if (window.freyaNeuro) freyaNeuro.specialEnded(); if (was === 'futures' && window.freyaFutures) freyaFutures.voiceEnded(); }
   if (APP) try { FreyaAndroid.sessionActive(false); } catch (e) {}
   const s = ws; ws = null; try { s && s.close(1000); } catch (e) {}
   try { micNode && micNode.disconnect(); } catch (e) {} micNode = null;

@@ -59,6 +59,9 @@
     },
     "api/memory.js": {
       "maxDuration": 60
+    },
+    "api/futures.js": {
+      "maxDuration": 60
     }
   },
   "regions": [
