@@ -10,6 +10,17 @@ const h = new Date().getHours();
 window.freyaUser = window.freyaUser || null;
 const ME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah';
 const OWNER = () => !window.freyaUser || window.freyaUser.owner !== false;
+// Other accounts: cues and tool results reach Freya gender-neutral (their first name, never "he/him/his").
+const NEUTRAL = s => { const n = ME() && ME() !== 'there' ? ME() : 'the user', N = n.toUpperCase();
+  return String(s).replace(/\bhimself\b/g, 'themselves').replace(/\b[Hh]e's\b/g, n + "'s").replace(/\b[Hh]e'd\b/g, n + ' would').replace(/\b[Hh]e'll\b/g, n + ' will')
+    .replace(/\b[Hh]is\b/g, n + "'s").replace(/\bHIS\b/g, N + "'S").replace(/\b[Hh]im\b/g, n).replace(/\bHIM\b/g, N).replace(/\b[Hh]e\b/g, n).replace(/\bHE\b/g, N); };
+const neutralWire = d => { if (OWNER() || typeof d !== 'string' || /^\{"realtimeInput":\{"(audio|video)"/.test(d)) return d;
+  try { const o = JSON.parse(d), cue = t => typeof t === 'string' && t.startsWith('(') ? NEUTRAL(t) : t; // only app-written cues; the user's own words are never touched
+    if (o.realtimeInput && typeof o.realtimeInput.text === 'string') o.realtimeInput.text = cue(o.realtimeInput.text);
+    else if (o.clientContent && o.clientContent.turns) o.clientContent.turns.forEach(t => (t.parts || []).forEach(p => { if (typeof p.text === 'string') p.text = cue(p.text); }));
+    else if (o.toolResponse && o.toolResponse.functionResponses) o.toolResponse.functionResponses.forEach(f => { const r = f.response; if (r) for (const k of ['result', 'output']) if (typeof r[k] === 'string') r[k] = NEUTRAL(r[k]); });
+    else return d;
+    return JSON.stringify(o); } catch (e) { return d; } };
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let greeting = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + ', Eesah.';
 // One calm line under her name, chosen once per open to suit the time of day (never the same twice running).
@@ -452,6 +463,7 @@ async function connect(isReconnect) {
   model = j.model; mode = j.mode || 'companion';
   await new Promise((resolve, reject) => {
     const sock = new WebSocket(WS_URL + '?access_token=' + encodeURIComponent(j.token));
+    { const raw = sock.send.bind(sock); sock.send = d => raw(neutralWire(d)); }
     const to = setTimeout(() => reject(new Error('Connection timed out. Tap to try again.')), 12000);
     // The voice must be sent in the client setup too: a bare { model } setup falls back to Gemini's default voice.
     const voiceName = j.voice || 'Sulafat';
