@@ -184,7 +184,7 @@
   function deckView(el) {
     const r = S.res, N = S.slides.length;
     el.innerHTML = `<section class="fx-deck" aria-roledescription="presentation">
-      <div class="fx-dhead"><button class="link" id="fx-back" aria-label="Back to Futures">‹ Futures</button><p>${esc(r.framing || r.question)}</p>${r.saved ? `<button class="ghost sm" id="fx-ck">Check in</button>` : ''}</div>
+      <div class="fx-dhead"><div class="fx-drow"><button class="link" id="fx-back" aria-label="Back to Futures">‹ Futures</button>${r.saved ? `<button class="ghost sm" id="fx-ck">Check in</button>` : ''}</div><p class="fx-dtitle">${esc(r.framing || r.question)}</p></div>
       <div class="fx-prog" role="tablist">${S.slides.map((s, i) => `<button role="tab" data-go="${i}" aria-label="Slide ${i + 1}: ${esc(s.title)}"><i></i></button>`).join('')}</div>
       <div class="fx-track" id="fx-track">${S.slides.map((s, i) => `<article class="fx-slide" data-k="${s.k}" id="fx-s${i}" aria-label="${esc(s.title)}"></article>`).join('')}</div>
       <div class="fx-ctl"><button class="ghost" id="fx-prev" aria-label="Previous slide">‹</button><span id="fx-pos">1 / ${N}</span><button class="ghost" id="fx-narr">${voiceLive() ? 'Freya is presenting' : 'Have Freya present'}</button><button class="ghost" id="fx-next" aria-label="Next slide">›</button></div>
@@ -196,28 +196,33 @@
     $('fx-next').onclick = () => goSlide(S.slide + 1, true);
     $('fx-narr').onclick = () => { if (!voiceLive()) startVoice(r.question, { present: true }); };
     el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goSlide(+b.dataset.go, true));
-    const tr = $('fx-track'); let st = 0;
-    if (window.ResizeObserver) { if (fitRO) fitRO.disconnect(); fitRO = new ResizeObserver(() => fit()); tr.querySelectorAll('.fx-slide').forEach(x => fitRO.observe(x)); }
-    tr.addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(() => { const i = Math.round(tr.scrollLeft / tr.clientWidth); if (i !== S.slide) { S.slide = i; mark(); userMoved(); } }, 120); }, { passive: true });
+    const tr = $('fx-track');
+    // Swipe left/right: only the slide on screen exists visually, so nothing bleeds through.
+    let sx = 0, sy = 0, tracking = false;
+    const down = (x, y) => { sx = x; sy = y; tracking = true; };
+    const up = (x, y) => { if (!tracking) return; tracking = false; const dx = x - sx, dy = y - sy; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) goSlide(S.slide + (dx < 0 ? 1 : -1), true); };
+    tr.addEventListener('touchstart', e => { if (e.target.closest('input[type=range]')) return; const t = e.changedTouches[0]; down(t.clientX, t.clientY); }, { passive: true });
+    tr.addEventListener('touchend', e => { const t = e.changedTouches[0]; up(t.clientX, t.clientY); }, { passive: true });
+    tr.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !e.target.closest('input,button,select,textarea,label,a,summary')) down(e.clientX, e.clientY); });
+    tr.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') up(e.clientX, e.clientY); });
     el.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return; if (e.key === 'ArrowRight') goSlide(S.slide + 1, true); if (e.key === 'ArrowLeft') goSlide(S.slide - 1, true); });
     requestAnimationFrame(() => goSlide(S.slide, false, true));
   }
-  // The track takes the height of the slide on screen, so short slides don't leave a gap above the controls.
-  function fit() { const tr = $('fx-track'), sl = $('fx-s' + S.slide); if (tr && sl) tr.style.height = sl.offsetHeight + 'px'; }
-  let fitRO = null;
   function mark() {
     document.querySelectorAll('.fx-prog [data-go]').forEach((b, i) => { b.classList.toggle('on', i === S.slide); b.classList.toggle('done', i < S.slide); i === S.slide ? b.setAttribute('aria-selected', 'true') : b.removeAttribute('aria-selected'); });
     const p = $('fx-pos'); if (p) p.textContent = `${S.slide + 1} / ${S.slides.length}`;
-    fit();
     const pv = $('fx-prev'), nx = $('fx-next'); if (pv) pv.disabled = S.slide === 0; if (nx) nx.disabled = S.slide === S.slides.length - 1;
     document.querySelectorAll('.fx-slide').forEach((s, i) => s.classList.toggle('on', i === S.slide));
     if (window.freyaNeuro && freyaNeuro.screenChanged) freyaNeuro.screenChanged();
   }
   function goSlide(i, byUser, instant) {
     i = Math.max(0, Math.min(S.slides.length - 1, i)); const tr = $('fx-track'); if (!tr) return;
-    const changed = i !== S.slide; S.slide = i;
-    tr.scrollTo({ left: i * tr.clientWidth, behavior: instant || reduce ? 'auto' : 'smooth' }); mark();
-    const s = $('fx-s' + i); if (s) s.scrollTop = 0;
+    const changed = i !== S.slide, dir = i < S.slide ? 'back' : 'fwd'; S.slide = i;
+    tr.dataset.dir = dir; mark();
+    // keep the progress bar in view: bring the deck to the top if he had scrolled down a long slide
+    const m = tr.closest('main'), pg = document.querySelector('.fx-prog');
+    if (changed && m && pg) { const off = tr.getBoundingClientRect().top - pg.getBoundingClientRect().bottom; if (off < 0) m.scrollTop += off - 8; }
+
     if (byUser && changed) userMoved();
   }
   let mvT = 0; const userMoved = () => { clearTimeout(mvT); mvT = setTimeout(() => { const s = S.slides[S.slide]; ctx(`He moved to slide ${S.slide} "${s.title}" himself. Follow him: narrate this slide next.`); }, 500); };
@@ -277,9 +282,9 @@
     const all = r.routes.flatMap(x => x.claims.map(c => ({ ...c, route: x.name })));
     const grp = k => all.filter(c => c.kind === k);
     const facts = r.facts || [];
-    const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li>${esc(c.text)}<small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
+    const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li><span>${esc(c.text)}</span><small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
     return `<h2>What I know, assume and think</h2>
-      <div class="fx-src big">${(r.sources_used || []).map(s => `<span>${esc(s)}</span>`).join('') || '<span class="none">No personal data connected</span>'}</div>
+      <p class="fx-srcline">${(r.sources_used || []).length ? `<b>Drawn from</b> ${(r.sources_used || []).map(esc).join(' · ')}` : 'No personal data connected'}</p>
       ${sec('fact', 'Facts from your data', grp('fact'))}${sec('assumption', 'Assumptions', grp('assumption'))}${sec('opinion', 'Freya’s opinion', grp('opinion'))}${sec('general', 'General knowledge', grp('general'))}
       ${facts.length ? `<details class="fx-facts"><summary>The ${facts.length} data points used</summary><ul>${facts.map(f => `<li><b>${esc(f.id)}</b> ${esc(f.text)}<small>${esc(f.source)}</small></li>`).join('')}</ul></details>` : ''}
       ${(r.missing || []).length ? `<div class="fx-eg miss"><p class="fx-k2">Not available (so not used)</p><ul>${r.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
@@ -335,10 +340,10 @@
     const r = S.res;
     if (r.saved) return `<p class="fx-tracking"><i></i>Tracking ${esc(r.chosen || (r.verdict || {}).route)}${r.next_checkin ? ` · next check-in ${ukDate(r.next_checkin + 'T12:00:00Z')}` : ''}</p>${r.prediction ? `<p class="fx-small">Predicted at save: ${r.prediction.p_success}% chance, likely ${fmtV(r.prediction.p50, r.prediction.unit)} (${fmtV(r.prediction.p10, r.prediction.unit)} to ${fmtV(r.prediction.p90, r.prediction.unit)}) in ${r.prediction.months} months.</p>` : ''}<button class="ghost" id="fx-ck2">Check in now</button>`;
     if (!r.id) return '';
-    return `<label class="fx-choose"><span>Route you're going with</span><select id="fx-route">${r.routes.map(x => `<option ${x.name === (r.verdict || {}).route ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><button id="fx-savebtn">Save &amp; track this future</button><p class="fx-small">Freya checks in weekly and compares what happens with what was predicted, so her futures learn from your real outcomes.</p>`;
+    return `<fieldset class="fx-choose" id="fx-route"><legend>Route you're going with</legend>${r.routes.map(x => `<label><input type="radio" name="fxroute" value="${esc(x.name)}" ${x.name === (r.verdict || {}).route ? 'checked' : ''}><span>${esc(x.name)}${x.name === (r.verdict || {}).route ? '<small>Freya’s pick</small>' : ''}</span></label>`).join('')}</fieldset><button id="fx-savebtn">Save &amp; track this future</button><p class="fx-small">Freya checks in weekly and compares what happens with what was predicted, so her futures learn from your real outcomes.</p>`;
   }
   function bindVerdict(el) {
-    const b = el.querySelector('#fx-savebtn'); if (b) b.onclick = () => saveFuture(el.querySelector('#fx-route').value).catch(e => say(e.message));
+    const b = el.querySelector('#fx-savebtn'); if (b) b.onclick = () => saveFuture((el.querySelector('#fx-route input:checked') || {}).value).catch(e => say(e.message));
     const c = el.querySelector('#fx-ck2'); if (c) c.onclick = checkinSheet;
   }
   async function saveFuture(route) {

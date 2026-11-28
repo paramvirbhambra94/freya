@@ -128,6 +128,8 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(await tp.$$eval('.fx-claim.assumption', c => c.some(x => /TEST unsourced fact/.test(x.textContent) && /Not backed/.test(x.textContent))), 'futures: an uncited "fact" is shown as an assumption');
   await tp.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 30; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await tp.waitForTimeout(800);
   ok((await tp.textContent('#fx-explain')).length > 10, 'futures: sliders re-run the simulation in WebKit');
+  await tp.evaluate(() => { const g = document.querySelectorAll('.fx-prog [data-go]'); g[g.length - 1].click(); }); await tp.waitForTimeout(500);
+  ok(await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1), 'futures: only the active slide is shown (WebKit)');
   await tp.click('#fx-savebtn'); await tp.waitForTimeout(1200); ok(await visible(tp, '.fx-tracking'), 'futures: saved and tracking');
   const fl = await tp.evaluate(() => fetch('/api/futures').then(r => r.json()));
   ok(fl.items.length === 1 && fl.items[0].saved && fl.lifetime_simulated === 6000 && !/OWNER_/.test(JSON.stringify(fl)), 'futures: list holds only their own saved future, with real run count', JSON.stringify(fl).slice(0, 200));

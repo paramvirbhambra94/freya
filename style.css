@@ -997,7 +997,118 @@ body[data-fx=home] #fx-body{display:flex;flex-direction:column;gap:56px;margin-t
 body[data-fx=deck] .fx-hero,body[data-fx=clarify] .fx-hero,body[data-fx=history] .fx-hero,body[data-fx=legacy] .fx-hero,body[data-fx=building] .fx-hero{height:120px}
 body[data-fx=deck] .fx-title,body[data-fx=clarify] .fx-title,body[data-fx=history] .fx-title,body[data-fx=legacy] .fx-title,body[data-fx=building] .fx-title{margin-top:-8px!important}
 body[data-fx=deck] .fx-title h1,body[data-fx=clarify] .fx-title h1,body[data-fx=history] .fx-title h1,body[data-fx=legacy] .fx-title h1,body[data-fx=building] .fx-title h1{font-size:22px}
-body[data-fx=deck] .fx-k,body[data-fx=clarify] .fx-k,body[data-fx=history] .fx-k,body[data-fx=legacy] .fx-k,body[data-fx=building] .fx-k{display:none}
+body[data-fx=deck] .fx-title .fx-k,body[data-fx=clarify] .fx-title .fx-k,body[data-fx=history] .fx-title .fx-k,body[data-fx=legacy] .fx-title .fx-k,body[data-fx=building] .fx-title .fx-k{display:none}
 body[data-fx=deck] .fx-count,body[data-fx=clarify] .fx-count,body[data-fx=history] .fx-count,body[data-fx=legacy] .fx-count,body[data-fx=building] .fx-count{margin-top:6px}
 @media (min-width:700px){.fx-hero{height:300px}.fx-title h1{font-size:46px}body[data-fx=home] #fx-body{max-width:520px;margin-left:auto!important;margin-right:auto!important;width:100%}}
 .fx-hero{transition:none}
+/* ================= Futures v3: clean deck (one slide at a time, flat, calm) ================= */
+.fx{padding-bottom:calc(56px + env(safe-area-inset-bottom))}
+.fx-deck{gap:0;max-width:640px;width:100%;margin:0 auto}
+.fx-dhead{display:block;padding:0 4px}
+.fx-drow{display:flex;justify-content:space-between;align-items:center;min-height:40px}
+.fx-drow .link{padding:6px 0;font-size:13.5px}
+.fx-dtitle{margin:6px 0 0;font-size:16px;line-height:1.4;color:#d8e7f3;font-weight:500;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:52ch}
+.fx-prog{position:sticky;top:0;z-index:2;margin:14px -4px 14px;padding:4px 4px;background:linear-gradient(#080D17 70%,rgba(8,13,23,0));gap:5px}
+.fx-prog button{min-height:32px!important;padding:14px 0}
+.fx-prog i{height:2px;background:#ffffff14}
+.fx-track{display:block;overflow:hidden;height:auto!important;border-radius:24px;transition:none;position:relative}
+.fx-slide{display:none;opacity:1;flex:none;width:100%;background:linear-gradient(180deg,#0f1a2a,#0b1320);border:1px solid #ffffff0f;border-radius:24px;padding:24px 20px 26px;gap:0}
+.fx-slide.on{display:flex;flex-direction:column;animation:fx-in .32s cubic-bezier(.2,.8,.2,1)}
+.fx-track[data-dir=back] .fx-slide.on{animation-name:fx-in-back}
+@keyframes fx-in{from{opacity:0;transform:translateX(18px)}}
+@keyframes fx-in-back{from{opacity:0;transform:translateX(-18px)}}
+.fx-slide>*+*{margin-top:16px}
+.fx-slide>.fx-k{margin:0 0 10px;font-size:10.5px;letter-spacing:.2em;color:#37D6CFb3}
+.fx-slide h2{font-size:22px;font-weight:500;letter-spacing:-.02em;line-height:1.3;margin:0;color:#eef6fb}
+.fx-slide h2 em{font-size:9.5px;letter-spacing:.16em;padding:4px 9px;background:#37D6CF1f;color:#7fe9e3;border:0}
+.fx-slide p,.fx-slide li{max-width:62ch}
+.fx-lead{font-size:15px;line-height:1.65;color:#c9d6e2}
+.fx-stat{font-size:13px;line-height:1.6}
+.fx-small{font-size:12.5px;line-height:1.6;color:#7f93a8}
+.fx-k2{margin:30px 0 0!important;padding-top:20px;border-top:1px solid #ffffff0d;font-size:10.5px;letter-spacing:.18em;color:#8296ab}
+.fx-k2+*{margin-top:12px!important}
+.fx-say{margin-top:28px!important;padding:2px 0 2px 14px;background:none;border-left:2px solid #9475F599;border-radius:0;color:#d9d0ff;font-size:14px;line-height:1.6}
+.fx-say b{font-size:9.5px;letter-spacing:.2em;margin-bottom:6px;color:#b3a1ff}
+/* scan + narrowing */
+.fx-tree li{gap:10px}.fx-tree div{padding:9px 0 7px;gap:3px}.fx-tree strong{font-weight:500}
+.fx-leg{gap:14px}.fx-leg strong{font-weight:500;line-height:1.35}.fx-leg small{line-height:1.5;margin-top:2px}
+.fx-bub rect{fill:#ffffff03;stroke:#ffffff10}
+/* route */
+.fx-tiles{gap:0;border-top:1px solid #ffffff0d;border-bottom:1px solid #ffffff0d;padding:14px 0}
+.fx-tiles div{background:none;border:0;border-radius:0;padding:0 10px;gap:6px}
+.fx-tiles div+div{border-left:1px solid #ffffff0d}
+.fx-tiles div:first-child{padding-left:0}
+.fx-tiles b{font-size:19px;font-weight:500}
+.fx-dem{padding-left:18px;font-size:14px;line-height:1.6;color:#c9d6e2}.fx-dem li+li{margin-top:6px}
+.fx-out{background:none;border:0;padding:0;gap:14px}
+.fx-nums{font-size:14.5px}.fx-nums small{margin-bottom:4px;font-size:9.5px;letter-spacing:.14em}
+.fx-range{height:10px;background:#ffffff0a}
+.fx-range .band{top:2px;bottom:2px}
+.fx-hist{height:28px;opacity:.8}
+.fx-ud{gap:18px}.fx-ud p{background:none;border:0;padding:0;font-size:13.5px;line-height:1.55;color:#c9d6e2}.fx-ud b{font-size:9.5px;letter-spacing:.16em;margin-bottom:6px;color:#8296ab}
+.fx-claims{gap:0}
+.fx-claim{background:none;border:0;border-left:2px solid #7f91a4;border-radius:0;padding:4px 0 4px 14px;gap:8px}
+.fx-claim+.fx-claim{margin-top:22px}
+.fx-claim p{font-size:14px;line-height:1.55}
+.fx-kind{font-size:9.5px;letter-spacing:.16em;padding:3px 8px;border-radius:999px}
+.fx-src{gap:4px 10px}.fx-src span{border:0;padding:0;font-size:11.5px;color:#7fbdb9;border-radius:0}.fx-src span+span:before{content:"· ";color:#55687c}
+.fx-src span.none{color:#7f93a8}
+.fx-claim .link.sm{min-height:32px;padding:4px 0;font-size:12.5px;justify-self:start;align-self:flex-start}
+.fx-evd{gap:10px;padding-top:2px}.fx-evd blockquote{background:none;border-left:1px solid #37D6CF66;padding:2px 0 2px 12px;font-size:13px;line-height:1.55}.fx-evd p{font-size:12.5px;line-height:1.55}
+/* compare + levers */
+.fx-cmp{gap:22px}.fx-cmp li{gap:8px}.fx-cr{font-size:14px}.fx-cr strong{font-weight:500;white-space:normal}.fx-cmp small{line-height:1.5}
+.fx-levers{gap:22px}.fx-lever>span{font-size:14px}.fx-lever b{font-weight:500}
+.fx-lvout{background:none;border:0;border-top:1px solid #ffffff0d;border-radius:0;padding:22px 0 0;margin-top:26px!important}
+.fx-explain{font-size:14px;line-height:1.6}
+/* evidence: flat typographic sections */
+.fx-srcline{font-size:12.5px;line-height:1.7;color:#8296ab}.fx-srcline b{display:block;font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;font-weight:500;color:#5f7389;margin-bottom:4px}
+.fx-eg{background:none;border:0;border-top:1px solid #ffffff0d;border-radius:0;padding:20px 0 0;margin-top:26px!important}
+.fx-eg .fx-k2{margin:0!important;padding:0;border:0;display:flex;align-items:center;gap:10px}
+.fx-eg ul{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:16px}
+.fx-eg li{display:grid;gap:5px;font-size:14px;line-height:1.55;color:#dbe6f0}
+.fx-eg li small{font-size:11.5px;line-height:1.5;color:#6f8398}
+.fx-eg.miss li{color:#c9b48d}
+.fx-facts{margin-top:22px!important}.fx-facts ul{gap:12px;margin-top:10px}.fx-facts li{font-size:13px;line-height:1.55}
+/* verdict */
+.fx-win{background:none;border:0;padding:8px 0 4px;text-align:left}
+.fx-win .fx-k{margin:0 0 10px}
+.fx-win h2{justify-content:flex-start;font-size:26px;text-shadow:0 0 24px #37D6CF55;color:#effffd}
+.fx-win .fx-stat{margin-top:10px}
+.fx-steps{padding-left:22px;gap:12px;font-size:14.5px;line-height:1.55;color:#dbe6f0}
+.fx-save{margin-top:32px!important;padding-top:24px;border-top:1px solid #ffffff0d;gap:18px}
+.fx-choose{border:0;margin:0;padding:0;display:grid;gap:10px;min-width:0}
+.fx-choose legend{padding:0;margin-bottom:10px;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:#8296ab}
+.fx-choose label{display:block;cursor:pointer}
+.fx-choose input{position:absolute;opacity:0;pointer-events:none}
+.fx-choose label span{display:grid;gap:3px;padding:14px 16px 14px 44px;position:relative;border:1px solid #ffffff12;border-radius:16px;font-size:14.5px;line-height:1.45;color:#dbe6f0;white-space:normal}
+.fx-choose label span:before{content:"";position:absolute;left:16px;top:16px;width:16px;height:16px;border-radius:50%;border:1.5px solid #ffffff40}
+.fx-choose label span small{font-size:11px;letter-spacing:.08em;color:#37D6CFb3}
+.fx-choose input:checked+span{border-color:#37D6CF73;background:#37D6CF0d}
+.fx-choose input:checked+span:before{border-color:#37D6CF;background:radial-gradient(circle,#37D6CF 45%,transparent 50%)}
+.fx-choose input:focus-visible+span{outline:2px solid #37D6CF88}
+#fx-savebtn{min-height:54px;border-radius:27px;background:linear-gradient(135deg,#37D6CF2e,#9475F524);border:1px solid #37D6CF66;color:#ecfffe;font-weight:500}
+.fx-tracking{font-size:14.5px}
+/* controls */
+.fx-ctl{margin-top:22px;gap:10px}
+.fx-ctl button{border-radius:22px;background:transparent;border:1px solid #ffffff14}
+#fx-narr{border-color:#37D6CF40;color:#bdf3ef}
+/* clarify, building, history, legacy: single calm surface */
+.fx-panel{background:linear-gradient(180deg,#0f1a2a,#0b1320);border:1px solid #ffffff0f;border-radius:24px;padding:24px 20px;gap:16px;max-width:640px;width:100%;margin-left:auto;margin-right:auto}
+.fx-panel h2{font-size:21px;font-weight:500;line-height:1.35}
+.fx-known{background:none;border:0;border-left:2px solid #37D6CF66;border-radius:0;padding:2px 0 2px 14px}
+.fx-known .fx-k2{margin:0!important;padding:0;border:0}
+.fx-known ul{margin-top:8px;color:#c9d6e2}
+.fx-qa{margin:8px 0 14px;gap:10px}.fx-qa>span{font-size:15px;line-height:1.45}
+.fx-panel .fx-list{gap:0}
+.fx-panel .fx-list li>button,.fx-lg{background:transparent;border:0;border-top:1px solid #ffffff0f;border-radius:0;padding:16px 2px}
+.fx-lg{gap:6px}.fx-lg p{line-height:1.55}
+.fx-panel #fx-redo{margin-top:8px;min-height:52px;border-radius:26px}
+/* check-in sheet */
+.fx-sheet{background:#04080fd9;backdrop-filter:blur(4px)}
+.fx-sheet-in{background:#0c1422;border:1px solid #ffffff12;border-bottom:0;border-radius:28px 28px 0 0;padding:22px 20px calc(24px + env(safe-area-inset-bottom));gap:18px}
+.fx-sheet-in h3{font-size:19px;font-weight:500;margin:0}
+.fx-stbtns{gap:8px}.fx-stbtns span{min-height:46px;border-color:#ffffff14;border-radius:14px;font-size:13.5px}
+.fx-sheet-in .fx-qa{margin:0}
+.fx-sheet-in>button{min-height:54px;border-radius:27px;margin-top:4px}
+@media (min-width:700px){.fx-slide{padding:32px 34px 34px}.fx-slide h2{font-size:25px}}
+.fx-prog{background:#080D17;box-shadow:0 12px 14px -6px #080D17}

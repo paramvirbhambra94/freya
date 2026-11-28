@@ -1,0 +1,162 @@
+// Futures layout checker (overlap, clipping, overflow, slide bleed-through, pinned progress) on every page and Futures slide.
+// Run: W=412 H=891 [DESK=1] NODE_PATH=<dir with playwright-core> node tests/futures.layout.mjs  (static server of the repo on :8099)
+// NEURO headless e2e (mocked API + fake Gemini Live socket). Runs against a local static server of the repo, or BASE env.
+import { chromium } from 'playwright-core';
+import fs from 'fs';
+globalThis.__FX = JSON.parse(fs.readFileSync(new URL('./fixtures/futures.json', import.meta.url), 'utf8'));
+const BASE = process.env.BASE || 'http://localhost:8099/';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const errors = [], posts = [], tokens = [], gets = [];
+const ctx = await b.newContext({ viewport: { width: +(process.env.W||412), height: +(process.env.H||891) }, isMobile: !process.env.DESK, hasTouch: !process.env.DESK, deviceScaleFactor: 1, permissions: ['microphone', 'camera', 'geolocation'], geolocation: { latitude: 21.4225, longitude: 39.8262 }, timezoneId: 'Asia/Riyadh' });
+await ctx.addInitScript(() => {
+  sessionStorage.setItem('fsplash', '1'); window.__sent = []; window.__socks = [];
+  class FakeWS { constructor(u) { this.u = u; this.readyState = 0; window.__socks.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 30); }
+    send(d) { const m = JSON.parse(d); window.__sent.push(m); if (m.setup) setTimeout(() => this.emit({ setupComplete: {} }), 200); }
+    emit(o) { this.onmessage && this.onmessage({ data: JSON.stringify(o) }); } close() { this.readyState = 3; } }
+  window.WebSocket = FakeWS;
+});
+const state = { mode: { mode: 'available', until: null }, learning: { conversations: false, checkins: false, checkin_time: '21:00', sleep: false }, goals: [{ id: 1, title: 'Call Jay', done: false }], obs: [{ id: 7, domain: 'stress', text: 'Gets tense before Monday calls', evidence: '"Mondays wreck me"', confidence: 'medium', source: 'your conversations with Freya', created_at: new Date().toISOString() }], guest: null };
+const futures = { ok: true, id: '11111111-1111-1111-1111-111111111111', question: 'Save £1,200 by June?', routes: [
+  { name: 'Steady £200/month', summary: 'Auto-save £200 on payday.', risk: 'low', reward: 'medium', likelihood: 'high', upside: 'Done by June', downside: 'Tight in month 2', first_step: 'Set a standing order', evidence: ['Usual net £410/month'], assumptions: ['Income stays the same'], simulation: { runs: 3000, months: 6, p_never_below_zero: 94.2, expected_savings: 1180, end_p10: 600, end_p90: 2100 } },
+  { name: 'Aggressive £300', summary: 'Cut takeaways hard.', risk: 'medium', reward: 'high', likelihood: 'medium', upside: 'Done by April', downside: 'Burnout', first_step: 'Delete the takeaway app', evidence: [], assumptions: ['You stick to it'] },
+  { name: 'Do nothing', summary: 'Carry on.', risk: 'high', reward: 'low', likelihood: 'low', upside: 'No effort', downside: 'No savings', first_step: 'None', evidence: [], assumptions: ['x'] }],
+  recommended: 'Steady £200/month', why: 'It fits your net.', unknowns: ['Bonus timing'], would_change: 'A pay rise', simulated_futures: 3000, routes_considered: 3, disclaimer: 'Scenario modelling, not prediction.' };
+await ctx.route(u => /\/api\//.test(u.pathname), async r => {
+  const u = new URL(r.request().url()); const J = (o, s = 200) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
+  const body = r.request().method() === 'POST' ? JSON.parse(r.request().postData() || '{}') : null;
+  if (body) posts.push({ path: u.pathname + u.search, ...body }); else gets.push(u.pathname + u.search);
+  if (u.pathname === '/api/token') { tokens.push(u.search); return J({ token: 'auth_tokens/fake', model: 'models/x', voice: 'Sulafat', mode: /mode=futures/.test(u.search) ? 'futures' : /guest=1/.test(u.search) ? 'guest' : /practice/.test(u.search) ? 'practice' : 'companion' }); }
+  if (u.pathname === '/api/auth/status') return J({ authed: true, enrolled: true });
+  if (u.pathname === '/api/onboarding') return J({ configured: true, status: 'complete' });
+  if (u.pathname === '/api/memory') return J({ ok: true });
+  if (u.pathname === '/api/futures') {
+    const FX = globalThis.__FX; const store = globalThis.__FXS = globalThis.__FXS || { saved: null, checkins: [] };
+    const item = { id: FX.id, question: FX.question, created_at: FX.created_at, v: 2, verdict: FX.verdict.route, chosen: store.saved && store.saved.chosen, saved: !!store.saved, status: store.saved ? 'tracking' : null, next_checkin: '2026-11-28', due: !!store.saved, prediction: store.saved && store.saved.prediction, simulated: FX.simulated_futures, checkins: store.checkins };
+    const legacy = { id: '33333333-3333-3333-3333-333333333333', question: 'Save £1,200 by June?', created_at: '2026-10-01T10:00:00Z', v: 1, verdict: 'Steady £200/month', simulated: 3000, saved: false, due: false, checkins: [] };
+    if (!body) {
+      if (u.searchParams.get('view') === 'due') return J({ due: store.saved ? 1 : 0, items: [] });
+      if (u.searchParams.get('view') === 'get') return J(u.searchParams.get('id') === legacy.id ? { ok: true, id: legacy.id, question: legacy.question, created_at: legacy.created_at, routes: [{ name: 'Steady £200/month', summary: 'Auto-save', risk: 'low', reward: 'medium', likelihood: 'high', upside: 'u', downside: 'd', first_step: 'f', evidence: [], assumptions: [] }], recommended: 'Steady £200/month', why: 'fits', simulated_futures: 3000 } : { ...FX, saved: !!store.saved, ...(store.saved || {}), checkins: store.checkins });
+      return J({ items: [item, legacy], due: item.due ? 1 : 0, lifetime_simulated: FX.simulated_futures + 3000 });
+    }
+    if (body.action === 'clarify') { await new Promise(x => setTimeout(x, 300)); return J({ ok: true, question: body.question, framing: 'Go freelance or stay employed?', questions: [{ q: 'How many hours a week could you give it?', why: 'Sets which routes are realistic' }, { q: 'How many months of costs have you saved?', why: 'Runway decides the risk' }], known: ['You sleep about 6.5h on weeknights (F2)'], facts: 6, missing: ['No bank data for this account'] }); }
+    if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900)); return J({ ...FX, question: body.question }); }
+    if (body.action === 'save') { store.saved = { chosen: body.chosen, next_checkin: '2026-12-05', prediction: { route: body.chosen, p_success: 61, p10: -400, p50: 4200, p90: 8800, unit: '£', metric: FX.metric.label, months: 12 } }; return J({ ok: true, saved: true, ...store.saved }); }
+    if (body.action === 'checkin') { store.checkins.unshift({ status: body.status, actual_value: body.actual_value || null, note: body.note, created_at: new Date().toISOString() }); return J({ ok: true, status: body.status, weeks: 1, vs: body.actual_value ? { position: 'lower half of the range' } : null, next_checkin: '2026-12-12' }); }
+    return J({ ok: true });
+  }
+  const n = u.searchParams.get('neuro');
+  if (n === 'preferences') return J({ islamicMode: true, configured: false, learning: state.learning, mode: state.mode, guest: state.guest });
+  if (n === 'briefing') return J({ date: '2026-11-28', private: false, mode: state.mode, items: [{ domain: 'deen', text: 'Next: Asr jama\'ah 14:15 (today).', evidence: '2/5 prayers verified today', level: 'info' }, { domain: 'finance', text: 'Spending is £60 ahead of your usual pace this month.', evidence: 'usual £400 vs £460', level: 'watch' }], links: [{ text: 'Late screen time and a full day: protect focus.', evidence: '70 late minutes · 4 commitments' }] });
+  if (n === 'daily') return J({ date: '2026-11-28', goals: state.goals, insights: [], habits: [] });
+  if (n === 'actions') return J({ actions: u.searchParams.get('status') ? [] : [{ id: 'a', kind: 'payment', label: 'Move money or pay', status: 'denied', created_at: new Date().toISOString(), params: {}, result: { reason: 'Finance is read-only.' } }], policy: { email_send: { authority: 'approval', risk: 'medium', label: 'Send an email from your Gmail' }, payment: { authority: 'never', risk: 'high', label: 'Move money or pay', reason: 'read-only' } } });
+  if (n === 'futures') return J({ runs: [] });
+  if (n === 'trainer') return J({ plan: { goal: 'Lean and strong', level: 'Beginner-intermediate', week: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => ({ day: d, focus: i % 2 ? 'Zone 2 walk' : 'Full body strength', minutes: 40, exercises: [{ name: 'Goblet squat', sets: '3', reps: '10', notes: 'Chest up' }] })), nutrition: ['Protein each meal'], recovery: ['7h sleep'], progression: 'Add 1 rep', caution: 'Stop if pain' }, log: [] });
+  if (n === 'finance') return J({ connected: true, balance: 1450, this_month: { spent: 460, usual_spend_to_date: 400 }, usual: { monthly_net: 410 }, upcoming: [{ name: 'Phone', amount: 30, due: '2026-12-01' }], insights: [{ text: 'Takeaways up 40%' }], savers: { months: 6, levers: [{ action: 'Cut takeaways by 50%', monthly_saving: 60, over_period: 360, usual_monthly: 120 }], combined: { expected_savings: 400 } }, subscriptions: [{ name: 'Netflix', monthly: 10.99 }] });
+  if (n === 'connect') return J({ last: null });
+  if (n === 'salah_times') return J({ ok: true, date: '2026-11-28', tz: u.searchParams.get('tz'), times: { fajr: '05:20', sunrise: '06:40', dhuhr: '12:10', asr: '15:20', maghrib: '17:40', isha: '19:00' }, method: 'calculated' });
+  if (n === 'trajectory') return J({ period: { now: 'a', before: 'b', now_from: '2026-11-22', now_to: '2026-11-28', before_from: '2026-11-15', before_to: '2026-11-21' }, stale: [{ label: 'Spending', reason: 'bank data stops at 2026-11-22' }], verdict: 'Improvement', score: 1, good: [{ label: 'Salah logged', now: 30, before: 24, unit: 'of 35', change: '25%', evidence: 'tracker' }], bad: [{ label: 'Screen time', now: 300, before: 250, unit: 'min/day', change: '20%', evidence: 'phone' }], steady: [], measured: 2, note: 'own records' });
+  if (n === 'learned') return J({ observations: state.obs });
+  if (n === 'sleep') return J({ sessions: [] });
+  if (n === 'contacts') return J({ contacts: [{ name: 'Mum', phone: '+447700900000', relation: 'mother' }] });
+  if (u.pathname === '/api/state' && body) {
+    const a = body.action;
+    if (a === 'neuro_futures') { await new Promise(x => setTimeout(x, 400)); return J(futures); }
+    if (a === 'neuro_mode') { state.mode = { mode: body.mode, until: body.mode === 'available' ? null : new Date(Date.now() + 36e5).toISOString() }; return J({ ok: true, ...state.mode, contacts: body.mode === 'emergency' ? [{ name: 'Mum', phone: '+447700900000', relation: 'mother' }] : undefined }); }
+    if (a === 'neuro_goal') { if (body.id) { const g = state.goals.find(x => x.id === body.id); if (body.remove) state.goals = state.goals.filter(x => x.id !== body.id); else if (g) g.done = body.done; } else state.goals.push({ id: 9, title: body.title, done: false }); return J({ ok: true }); }
+    if (a === 'action_propose') return J({ ok: true, id: '22222222-2222-2222-2222-222222222222', hash: 'h123', kind: body.kind, label: 'Send an email from your Gmail', params: body.params, risk: 'medium', expires_at: new Date(Date.now() + 18e5).toISOString(), needs_approval: true });
+    if (a === 'action_approve') return J(body.hash === 'h123' ? { ok: true, status: 'executed', result: { sent: true } } : { ok: false, error: 'changed' });
+    if (a === 'neuro_learning') { Object.assign(state.learning, Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'action'))); return J({ ok: true, learning: state.learning }); }
+    if (a === 'neuro_guest') { state.guest = body.on ? { name: body.name, until: new Date(Date.now() + 9e5).toISOString() } : null; return J({ ok: true, guest: state.guest }); }
+    if (a === 'neuro_learned') { if (body.remove) state.obs = state.obs.filter(o => o.id !== body.id); return J({ ok: true }); }
+    if (a === 'neuro_connect') return J({ ok: true, summary: 'Clear but defensive.', tone: 'tense', confidence: 'hesitant openings', strengths: ['Direct asks'], flaws: [{ pattern: 'Over-apologising', quote: 'sorry sorry', why: 'weakens the ask', better: 'Thanks for waiting.' }], practice: [{ title: 'Ask for the deadline', brief: 'manager' }], analysed_at: new Date().toISOString() });
+    return J({ ok: true });
+  }
+  return J({ schedule: null, habits: [], private: {}, google: { connected: true } });
+});
+// ---- Layout checker: overlap / clipping / horizontal overflow on every page and sheet ----
+const OUT = process.env.OUT || '/workspace/neuro-work/shots';
+const tag = process.env.TAG || 'm';
+const p = await ctx.newPage();
+p.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
+p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push('console: ' + m.text()); });
+await p.goto(BASE, { waitUntil: 'load' }); await p.waitForTimeout(1800);
+await p.evaluate(() => { const s = document.getElementById('sbtn'); s.hidden = false; s.querySelector('b').textContent = '2/5'; s.classList.add('due'); document.getElementById('notify').hidden = false; document.getElementById('gchip').hidden = false; });
+const probs = [];
+async function audit(name) {
+  await p.waitForTimeout(500);
+  const r = await p.evaluate(() => {
+    const out = []; const W = innerWidth, H = innerHeight;
+    const vis = e => { if (!e) return false; const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return false; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+    const box = e => e.getBoundingClientRect();
+    if (document.documentElement.scrollWidth > W + 1) out.push('page horizontal overflow ' + document.documentElement.scrollWidth);
+    const sheetOpen = !document.getElementById('nx-sheet').hidden;
+    const scope = sheetOpen ? document.getElementById('nx-sheet-body') : document.querySelector('main');
+    // 1. elements wider than their scroll container / viewport
+    scope.querySelectorAll('*').forEach(e => { if (!vis(e)) return; const b = box(e); if (e.closest('.fx-slide:not(.on)')) return; if (b.right > W + 1 || b.left < -1) out.push('off-screen x: ' + (e.id || e.className || e.tagName) + ' ' + Math.round(b.left) + '..' + Math.round(b.right)); });
+    // 2. text clipped inside buttons/inputs (scrollWidth > clientWidth) or wrapped button labels
+    scope.querySelectorAll('button, .nx-status, .nx-tag, label, a').forEach(e => { if (!vis(e)) return; if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).overflow !== 'visible') out.push('clipped text: ' + (e.id || e.className || e.tagName) + ' "' + e.textContent.trim().slice(0, 30) + '"'); });
+    scope.querySelectorAll('button').forEach(e => { if (!vis(e) || e.querySelector('small,strong,div')) return; const cs = getComputedStyle(e); if (!/grid/.test(cs.display) && cs.whiteSpace !== 'normal') { const rg = document.createRange(); rg.selectNodeContents(e); const tops = new Set([...rg.getClientRects()].filter(r => r.width > 1).map(r => Math.round(r.top / 4))); if (tops.size > 1) out.push('wrapped button: "' + e.textContent.trim().slice(0, 30) + '"'); } const b = box(e); if (b.height < 32 && !e.closest('.nx-scale')) out.push('small target: "' + e.textContent.trim().slice(0, 20) + '" ' + Math.round(b.height)); });
+    scope.querySelectorAll('input:not([type=checkbox]):not([type=range]):not([type=file]), textarea, select').forEach(e => { if (!vis(e)) return; const b = box(e), pb = box(e.parentElement); if (b.width < 120) out.push('narrow input ' + (e.id || e.placeholder) + ' ' + Math.round(b.width)); });
+    // 3. fixed chrome overlap
+    const bar = document.getElementById('appbar'), nav = document.getElementById('n-nav');
+    const fixed = [bar, nav, document.getElementById('textbar'), document.getElementById('nx-listen')].filter(vis);
+    const known = ['fx-sheet', 'appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
+    [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
+    if (!sheetOpen) {
+      const bb = box(bar); if (bb.top < 0) out.push('appbar above viewport');
+      // children of app bar must not overlap each other
+      const kids = [...bar.querySelectorAll('.nx-brand, .nx-actions > *')].filter(vis);
+      for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) { const a = box(kids[i]), c = box(kids[j]); if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1 && !kids[i].contains(kids[j]) && !kids[j].contains(kids[i])) out.push('appbar overlap: ' + (kids[i].id || kids[i].className) + ' × ' + (kids[j].id || kids[j].className)); }
+      [...bar.querySelectorAll('*')].filter(vis).forEach(e => { const b = box(e); if (b.bottom > bb.bottom + 1 || b.top < bb.top - 1) out.push('appbar child spills: ' + (e.id || e.className || e.tagName)); });
+      // last content must be reachable above the nav: scroll to bottom, check
+      const m = document.querySelector('main'); m.scrollTop = m.scrollHeight;
+      const nb = vis(nav) ? box(nav).top : H; const tb = vis(document.getElementById('textbar')) ? box(document.getElementById('textbar')).top : nb;
+      const lastEls = [...m.querySelectorAll('.nx-card, #nx-root > *, .nx-command, .nx-quick, #nx-prompts > *')].filter(vis);
+      lastEls.forEach(e => { const b = box(e); if (b.bottom > Math.min(nb, tb) + 1 && b.top < H) out.push('content hidden behind nav/composer: ' + (e.id || e.className) + ' bottom=' + Math.round(b.bottom) + ' navTop=' + Math.round(Math.min(nb, tb))); });
+      m.scrollTop = 0;
+      // content under app bar at scroll 0
+      const firstEls = [...m.children].filter(e => e !== bar && vis(e));
+      firstEls.forEach(e => { const b = box(e); if (b.top < bb.bottom - 1 && b.bottom > bb.top && getComputedStyle(e).position !== 'fixed') out.push('under appbar: ' + (e.id || e.className || e.tagName)); });
+    } else {
+      const sh = document.querySelector('.nx-sheet-in'), hb = box(document.querySelector('.nx-sheet-head'));
+      if (hb.top < 0) out.push('sheet head off top');
+      const body = document.getElementById('nx-sheet-body'); if (body.scrollWidth > body.clientWidth + 1) out.push('sheet horizontal overflow');
+    }
+    return out;
+  });
+  const uniq = [...new Set(r)];
+  uniq.forEach(x => probs.push(name + ': ' + x));
+  await p.screenshot({ path: `${OUT}/${tag}-${name}.png` });
+  console.log((uniq.length ? '✘ ' : '✔ ') + name + (uniq.length ? '\n   ' + uniq.slice(0, 12).join('\n   ') : ''));
+}
+const go = async pg => { await p.evaluate(pg => (pg === 'settings' ? document.getElementById('n-settings') : document.querySelector(`#n-nav [data-page=${pg}]`)).click(), pg); await p.waitForTimeout(700); };
+for (const pg of ['home', 'chat', 'futures', 'life', 'vault', 'settings']) { await go(pg); await audit(pg); }
+// ---- Futures: home, questions, every deck slide, check-in sheet ----
+await go('futures'); await p.waitForTimeout(1500); await audit('futures-home');
+await p.fill('#fx-q', 'Should I go freelance or stay employed?'); await p.evaluate(() => document.getElementById('fx-form').requestSubmit());
+await p.waitForSelector('#fx-cf', { timeout: 5000 }); await audit('futures-clarify');
+await p.evaluate(() => document.getElementById('fx-cf').requestSubmit()); await p.waitForSelector('#fx-track', { timeout: 8000 });
+const nS = await p.$$eval('#fx-track > .fx-slide', s => s.length);
+for (let i = 0; i < nS; i++) {
+  await p.evaluate(i => document.querySelector(`.fx-prog [data-go="${i}"]`).click(), i); await p.waitForTimeout(700);
+  const bleed = await p.evaluate(i => { const out = []; const on = document.getElementById('fx-s' + i); if (!on || !on.classList.contains('on')) out.push('slide ' + i + ' not active');
+    const ob = on.getBoundingClientRect();
+    document.querySelectorAll('.fx-slide').forEach(sl => { if (sl === on) return; const cs = getComputedStyle(sl); if (cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0) out.push('inactive slide visible: ' + sl.id);
+      sl.querySelectorAll('*').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && b.height && b.right > ob.left && b.left < ob.right && b.bottom > ob.top && b.top < ob.bottom) out.push('inactive content overlaps: ' + sl.id + ' ' + (e.className || e.tagName)); }); });
+    return [...new Set(out)].slice(0, 6); }, i);
+  if (bleed.length) { probs.push('futures-slide-' + i + ' BLEED: ' + bleed.join('; ')); console.log('✘ bleed slide ' + i + '\n   ' + bleed.join('\n   ')); }
+  await audit('futures-slide-' + i);
+  // long slides: scroll to the bottom; progress bar must stay pinned and nothing may sit under the nav
+  const pin = await p.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; const pg = document.querySelector('.fx-prog').getBoundingClientRect(), mt = m.getBoundingClientRect().top; const ctl = document.querySelector('.fx-ctl').getBoundingClientRect(), nav = document.getElementById('n-nav').getBoundingClientRect(); const r = { pinned: pg.top >= document.getElementById('appbar').getBoundingClientRect().bottom - 1 && pg.bottom < innerHeight - 100, ctlClear: ctl.bottom <= nav.top + 1 }; m.scrollTop = 0; return r; });
+  if (!pin.pinned || !pin.ctlClear) console.log('✘ pin slide ' + i, JSON.stringify(pin));
+  if (!pin.pinned) probs.push('futures-slide-' + i + ': progress bar not pinned'); if (!pin.ctlClear) probs.push('futures-slide-' + i + ': controls under nav');
+}
+await p.click('#fx-savebtn'); await p.waitForTimeout(800); await audit('futures-saved');
+await p.click('#fx-ck2, #fx-ck'); await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/${tag}-futures-checkin-sheet.png` }); await audit('futures-checkin'); await p.evaluate(() => document.querySelector('.fx-sheet [data-x]').click());
+await p.click('#fx-back'); await p.waitForTimeout(900); await audit('futures-home-due');
+await go('life');
+const spaces = await p.$$eval('[data-space]', a => a.map(b => b.dataset.space));
+for (const s of spaces) { if (s === 'vault') continue; await go('life'); await p.click(`[data-space="${s}"]`); await p.waitForTimeout(900); await audit('sheet-' + s); await p.evaluate(() => document.getElementById('nx-sheet-back').click()); }
+await go('home'); await p.click('#nx-text').catch(() => {}); await p.waitForTimeout(500); await audit('chat-typing');
+console.log(probs.length ? `\n${probs.length} LAYOUT PROBLEMS` : '\nLAYOUT CLEAN'); if (errors.length) console.log('ERRORS', errors);
+await b.close(); process.exit(probs.length || errors.length ? 1 : 0);

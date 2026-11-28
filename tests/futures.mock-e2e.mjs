@@ -115,10 +115,14 @@ ok('claims: every fact shows sources', await rs.$$eval('.fx-claim.fact', c => c.
 ok('claims: uncited "fact" downgraded with a note', await rs.$$eval('.fx-claim.assumption', c => c.some(x => /Not backed by your data/.test(x.textContent))));
 ok('claims: confidence + what would change my mind', await rs.$$eval('.fx-claim', c => c.every(x => x.querySelector('.fx-conf') && /change/i.test(x.textContent))));
 // swipe via scroll
-await p.evaluate(() => { const t = document.getElementById('fx-track'); t.scrollTo({ left: t.clientWidth * 6, behavior: 'instant' }); }); await p.waitForTimeout(900);
-ok('swipe: scrolling the track updates the slide', /^7 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
+const swipe = dx => p.evaluate(dx => { const t = document.getElementById('fx-track'); const r = t.getBoundingClientRect(); const mk = x => new Touch({ identifier: 1, target: t, clientX: x, clientY: r.top + 100 }); const x0 = r.left + r.width / 2; t.dispatchEvent(new TouchEvent('touchstart', { changedTouches: [mk(x0)], touches: [mk(x0)], bubbles: true })); t.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mk(x0 + dx)], touches: [], bubbles: true })); }, dx);
+await p.evaluate(() => document.querySelector('.fx-prog [data-go="5"]').click()); await p.waitForTimeout(400); await swipe(-140); await p.waitForTimeout(600);
+ok('swipe: swiping left moves to the next slide', /^7 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
+await swipe(140); await p.waitForTimeout(500); const back = await p.textContent('#fx-pos'); await swipe(-140); await p.waitForTimeout(500);
+ok('swipe: swiping right goes back', /^6 \//.test(back), back);
+ok('deck: only the active slide is rendered (no bleed-through)', await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1));
 await shot('deck-evidence');
-await p.evaluate(() => { const t = document.getElementById('fx-track'); t.scrollTo({ left: t.clientWidth * 7, behavior: 'instant' }); }); await p.waitForTimeout(900);
+await p.evaluate(() => document.querySelector('.fx-prog [data-go="7"]').click()); await p.waitForTimeout(700);
 await shot('deck-levers');
 const before = await p.textContent('#fx-count');
 await p.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 40; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); });
