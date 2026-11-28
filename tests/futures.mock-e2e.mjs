@@ -124,7 +124,7 @@ const before = await p.textContent('#fx-count');
 await p.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 40; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); });
 await p.waitForTimeout(1600);
 const ex = await p.textContent('#fx-explain'); ok('levers: re-run explains the change', ex && ex.length > 15, ex);
-const after = await p.textContent('#fx-count'); ok('levers: counter counts the new runs', after !== before, before + ' → ' + after);
+const after = await p.textContent('#fx-count'); ok('levers: lifetime counter stays at logged runs (slider runs are not stored)', after === before, before + ' → ' + after);
 await shot('deck-levers-moved');
 await p.click('#fx-next'); await p.waitForTimeout(700); await shot('deck-verdict');
 ok('verdict: winner, why, 3 steps', !!(await p.$('.fx-win')) && (await p.$$('.fx-steps li')).length === 3);

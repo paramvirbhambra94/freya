@@ -35,7 +35,7 @@
     cancelAnimationFrame(raf);
     const c = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
     const W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; c.scale(dpr, dpr);
-    const ox = W / 2, oy = Math.min(120, H * 0.32), paths = [];
+    const ox = W / 2, oy = Math.min(110, H * 0.3), paths = [];
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const branch = (x, y, ang, len, depth, t0) => {
       const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
@@ -77,9 +77,9 @@
     S.root = root;
     const first = !S.entered; S.entered = true;
     root.innerHTML = `<section class="fx ${first ? 'enter' : ''}" id="fx" aria-label="Futures">
-      <div class="fx-hero"><canvas id="fx-canvas" aria-hidden="true"></canvas>
-        <div class="fx-title"><p class="fx-k">The Doctor Strange view</p><h1>Futures</h1>
-        <p class="fx-count"><b id="fx-count">${fmtN(S.counted)}</b><span id="fx-count-l">futures simulated for you so far</span></p></div></div>
+      <div class="fx-hero"><canvas id="fx-canvas" aria-hidden="true"></canvas></div>
+      <header class="fx-title"><p class="fx-k">The Doctor Strange view</p><h1>Futures</h1>
+        <p class="fx-count"><b id="fx-count">${fmtN(S.counted)}</b><span id="fx-count-l">futures simulated from your data so far</span></p></header>
       <div id="fx-voice" class="fx-voice" hidden></div>
       <div id="fx-body"></div></section>`;
     fracture($('fx-canvas'));
@@ -90,6 +90,7 @@
   function show() {
     const el = $('fx-body'); if (!el) return;
     body.dataset.fx = S.stage;
+    requestAnimationFrame(() => { const cv = $('fx-canvas'); if (cv && cv.clientHeight && Math.abs(cv.height / Math.min(2, devicePixelRatio || 1) - cv.clientHeight) > 2) fracture(cv); });
     ({ home: homeView, clarify: clarifyView, building: buildingView, deck: deckView, history: historyView, legacy: legacyView })[S.stage](el);
     if (window.freyaNeuro && freyaNeuro.screenChanged) freyaNeuro.screenChanged();
   }
@@ -104,14 +105,14 @@
     el.innerHTML = `${due.length ? `<button class="fx-due" id="fx-due"><b>${due.length}</b><span>${due.length === 1 ? 'future is' : 'futures are'} due a check-in<small>${esc(due[0].question)}</small></span><i aria-hidden="true">›</i></button>` : ''}
       <section class="fx-ask">
         <h2>What decision are you facing?</h2>
-        <p class="fx-sub">Say it out loud. Freya asks what she needs to know, looks across the possible futures from your own data, then walks you through the one that wins and why.</p>
+        <p class="fx-sub">Say it out loud. Freya maps your possible futures and shows you the one that wins.</p>
         <button id="fx-talk" class="fx-primary"><i aria-hidden="true"></i>Talk it through with Freya</button>
-        <form id="fx-form" class="fx-type"><label for="fx-q" class="fx-or">or type it</label>
+        <form id="fx-form" class="fx-type"><label for="fx-q" class="fx-or"><span>or type it</span></label>
           <textarea id="fx-q" rows="2" maxlength="600" placeholder="e.g. Should I go full-time on my business by summer?">${esc(S.q)}</textarea>
           <button type="submit" class="ghost">Weigh it</button></form>
       </section>
       <section class="fx-recent"><div class="fx-h"><h3>Your futures</h3>${items.length ? '<button class="link" id="fx-all">See all</button>' : ''}</div><div id="fx-recent">${L ? recentList(items.slice(0, 3)) : '<p class="nx-load">Loading…</p>'}</div></section>
-      <p class="fx-note">Scenario modelling from your own data, not a prediction. Every number of futures shown is runs actually simulated.</p>`;
+      <p class="fx-note">Scenario modelling from your own data, not a prediction.</p>`;
     $('fx-talk').onclick = () => startVoice(($('fx-q').value || '').trim());
     $('fx-form').onsubmit = e => { e.preventDefault(); ask($('fx-q').value); };
     if ($('fx-all')) $('fx-all').onclick = () => { S.stage = 'history'; show(); };
@@ -299,7 +300,6 @@
     const before = S.sim;
     S.levers = FM.normLevers(levers, S.res.defaults);
     S.sim = FM.simulate(S.res.routes, S.levers, { runs: S.sim.runs_per_route, defaults: S.res.defaults, seed: FM.hash(S.res.question) });
-    addRuns(S.sim.runs_total);
     const out = $('fx-lvout'); if (out) out.innerHTML = leverBars();
     FM.LEVERS.forEach(L => { const o = $('fx-o-' + L.key), i = document.querySelector(`[data-lv="${L.key}"]`); if (o) o.textContent = lvTxt(L, S.levers[L.key]); if (i && +i.value !== S.levers[L.key]) i.value = S.levers[L.key]; });
     if (announce) {
