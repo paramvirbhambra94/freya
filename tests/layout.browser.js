@@ -54,6 +54,25 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
 })();
 
 async function AUDIT(p, name, probs, OUT) {
+  const wy = await p.evaluate(() => {
+    const out = [], sheetOpen = !document.getElementById('nx-sheet').hidden;
+    const scope = sheetOpen ? document.getElementById('nx-sheet-body') : document.querySelector('main');
+    scope.querySelectorAll('.nx-whyb').forEach(e => {
+      const s = getComputedStyle(e); if (s.display === 'none' || !e.offsetParent) return;
+      const b = e.getBoundingClientRect(), row = e.closest('.nx-wrow, .nx-brief li, .nx-cm, .nx-rvs .h, .nx-traj li');
+      const id = (row && row.textContent || '').trim().slice(0, 30);
+      if (!row) { out.push('why not in a row: ' + e.parentElement.className); return; }
+      const rb = row.getBoundingClientRect(), rs = getComputedStyle(row);
+      if (b.height < 32) out.push('why hit area ' + Math.round(b.height) + 'px: ' + id);
+      if (parseFloat(s.borderTopWidth) > 0 || (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent')) out.push('why drawn as a pill: ' + id);
+      const right = rb.right - parseFloat(rs.paddingRight);
+      if (!row.matches('.nx-cm') && Math.abs(b.right - right) > 2) out.push('why not at right edge (' + Math.round(right - b.right) + 'px): ' + id);
+      if (b.top > rb.top + 4 && !row.matches('.nx-cm, .nx-traj li')) out.push('why below the title line: ' + id);
+      const tx = row.querySelector('.tx') || row; if (!/left|start/.test(getComputedStyle(tx).textAlign)) out.push('row text not left-aligned: ' + id);
+    });
+    return out;
+  });
+  wy.forEach(x => probs.push(name + ': ' + x));
 
   await p.waitForTimeout(500);
   const r = await p.evaluate(() => {

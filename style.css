@@ -1132,3 +1132,22 @@ body[data-fx=deck] .fx-count,body[data-fx=clarify] .fx-count,body[data-fx=histor
 .nx-rvf{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:8px 0 2px}
 .nx-rvf>div{background:#0b1524;border-radius:12px;padding:8px 10px;min-width:0}.nx-rvf b{display:block;font-size:20px;color:var(--teal);font-weight:600;overflow-wrap:anywhere}.nx-rvf span{display:block;font-size:11.5px;color:var(--ice)}.nx-rvf small{display:block;font-size:11px;color:var(--sil)}
 .nx-focus{padding-left:20px;margin:4px 0}.nx-focus li{padding:4px 0;font-size:14px}.nx-focus li .nx-whyb{margin-left:6px}
+/* ================= Why? affordance v2: one quiet pattern everywhere (right edge, title line) ================= */
+.nx-whyb{justify-self:end!important;align-self:start!important;display:inline-flex!important;align-items:center;justify-content:flex-end;gap:5px;min-height:32px!important;min-width:44px;padding:0 0 0 8px!important;margin:-6px 0 -6px auto!important;border:0!important;border-radius:8px;background:none!important;box-shadow:none!important;color:#8fa3b8!important;font-size:11.5px!important;font-weight:500;letter-spacing:.02em;line-height:1;width:auto!important;flex:none;text-align:right;white-space:nowrap;cursor:pointer}
+.nx-whyb::before{content:"i";display:inline-grid;place-items:center;width:13px;height:13px;border-radius:50%;border:1px solid currentColor;font:italic 600 9px/1 Georgia,serif;opacity:.8;box-sizing:border-box}
+.nx-whyb:hover,.nx-whyb:focus-visible{color:var(--teal)!important}
+.nx-whyb:focus-visible{outline:2px solid #37d6cf66;outline-offset:2px}
+.nx-brief li{grid-template-columns:24px minmax(0,1fr) auto!important;text-align:left!important;align-items:start}
+.nx-brief li .tx{min-width:0;text-align:left;overflow-wrap:anywhere}
+.nx-brief li .nx-whyb{margin-top:-6px!important}
+.nx-wrow{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;text-align:left!important}
+.nx-wrow>.tx{min-width:0;text-align:left;overflow-wrap:anywhere;margin:0}
+.nx-links .nx-wrow{margin:6px 0}
+.nx-focus li.nx-wrow{display:grid!important}
+.nx-focus{padding-left:0!important;list-style:none;counter-reset:fo}.nx-focus li{counter-increment:fo}.nx-focus li .tx::before{content:counter(fo) ". ";color:var(--sil)}
+.nx-focus li .nx-whyb{margin-left:auto!important}
+.nx-traj li .nx-whyb{grid-column:auto!important}
+.nx-traj li .l{grid-row:1/span 2;align-self:center;text-align:left}.nx-traj li .v{grid-row:1/span 2}.nx-traj li em{grid-column:3;grid-row:1;align-self:end}.nx-traj li .nx-whyb{grid-column:3!important;grid-row:2;justify-self:end!important;align-self:start!important;margin:0!important;min-width:0}
+.nx-cm .a .nx-whyb{margin:0!important}
+.nx-rvs .h .nx-whyb{margin:-6px 0!important}
+@media (max-width:380px){.nx-traj li .l,.nx-traj li .v{grid-row:auto}.nx-traj li em{grid-column:2;grid-row:1}.nx-traj li .nx-whyb{grid-column:2!important;grid-row:2}}

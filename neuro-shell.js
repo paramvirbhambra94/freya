@@ -128,8 +128,8 @@
       const d = await api('neuro=briefing');
       if (d.private) { el.innerHTML = '<p class="nx-empty">Private mode · your briefing is hidden.</p>'; return; }
       const icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
-      el.innerHTML = (d.items.length ? `<ul class="nx-brief">${d.items.map(i => `<li class="${esc(i.level)}"><b>${icon[i.domain] || '•'}</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, i.domain === 'commit' ? 'commitment' : 'brief_' + i.domain, i.why && i.why.ref)}</div></li>`).join('')}</ul>` : '<p class="nx-empty">Nothing to brief yet. Connect your calendar, bank or phone awareness and Freya will join the dots.</p>') +
-        (d.links && d.links.length ? `<div class="nx-links"><p class="nx-k">Connected</p>${d.links.map(l => `<p>${esc(l.text)}<small>${esc(l.evidence)}</small>${whyBtn(l.why, l.text, 'brief_link')}</p>`).join('')}</div>` : '') +
+      el.innerHTML = (d.items.length ? `<ul class="nx-brief">${d.items.map(i => `<li class="${esc(i.level)}"><b>${icon[i.domain] || '•'}</b><div class="tx">${esc(i.text)}<small>${esc(i.evidence)}</small></div>${whyBtn(i.why, i.text, i.domain === 'commit' ? 'commitment' : 'brief_' + i.domain, i.why && i.why.ref)}</li>`).join('')}</ul>` : '<p class="nx-empty">Nothing to brief yet. Connect your calendar, bank or phone awareness and Freya will join the dots.</p>') +
+        (d.links && d.links.length ? `<div class="nx-links"><p class="nx-k">Connected</p>${d.links.map(l => `<p class="nx-wrow"><span class="tx">${esc(l.text)}<small>${esc(l.evidence)}</small></span>${whyBtn(l.why, l.text, 'brief_link')}</p>`).join('')}</div>` : '') +
         `<button class="link" id="nx-brief-talk">Walk me through it</button>`;
       $('nx-brief-talk').onclick = () => window.freyaCue && freyaCue('He asked you to walk him through his day from the briefing on screen: prayers (if relevant), commitments, money, anything at risk, and the one thing that matters most. Keep it short.');
     } catch (e) { fail(el, e); }
@@ -149,7 +149,7 @@
     try {
       const d = await api('neuro=daily');
       el.innerHTML = `<div class="nx-goals">${d.goals.map(g => `<div class="nx-goal ${g.done ? 'done' : ''}"><button data-t="${g.id}" aria-label="${g.done ? 'Reopen' : 'Mark done'}">${g.done ? '✓' : '○'}</button><span>${esc(g.title)}</span><button class="x" data-x="${g.id}" aria-label="Remove">✕</button></div>`).join('') || '<p class="nx-empty">No priorities yet. Add up to five.</p>'}</div>` +
-        (d.insights.length ? `<div class="nx-links">${d.insights.map(i => `<p>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, 'insight')}</p>`).join('')}</div>` : '') +
+        (d.insights.length ? `<div class="nx-links">${d.insights.map(i => `<p class="nx-wrow"><span class="tx">${esc(i.text)}<small>${esc(i.evidence)}</small></span>${whyBtn(i.why, i.text, 'insight')}</p>`).join('')}</div>` : '') +
         `<form id="nx-pf" class="nx-inline"><input maxlength="180" placeholder="Add a priority" aria-label="Add a priority" required><button>Add</button></form>`;
       el.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { const g = d.goals.find(x => String(x.id) === b.dataset.t); try { await act('neuro_goal', { id: g.id, done: !g.done }); loadPriorities(); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => { try { await act('neuro_goal', { id: +b.dataset.x, remove: true }); loadPriorities(); } catch (e) { say(e.message); } });
@@ -354,7 +354,7 @@
       if (w === 'focus') { try { const r = await act('neuro_mode', { mode: 'focus', minutes: 90 }); prefs.mode = { mode: r.mode, until: r.until }; renderModeBar(); say('Focus on for 90 minutes'); closeSheet(); } catch (e) { say(e.message); } }
     });
     commitList(el.querySelector('#nx-wcm'), { all: true });
-    try { const d = await api('neuro=briefing'); const w = (d.items || []).filter(i => i.domain === 'work'); el.querySelector('#nx-wb').innerHTML = w.length ? `<ul class="nx-brief">${w.map(i => `<li><b>▤</b><div>${esc(i.text)}<small>${esc(i.evidence)}</small>${whyBtn(i.why, i.text, 'brief_work')}</div></li>`).join('')}</ul>` : '<p class="nx-empty">No work commitments found today. Connect Google (JSE) to see your calendar here.</p>'; } catch (e) { fail(el.querySelector('#nx-wb'), e); }
+    try { const d = await api('neuro=briefing'); const w = (d.items || []).filter(i => i.domain === 'work'); el.querySelector('#nx-wb').innerHTML = w.length ? `<ul class="nx-brief">${w.map(i => `<li><b>▤</b><div class="tx">${esc(i.text)}<small>${esc(i.evidence)}</small></div>${whyBtn(i.why, i.text, 'brief_work')}</li>`).join('')}</ul>` : '<p class="nx-empty">No work commitments found today. Connect Google (JSE) to see your calendar here.</p>'; } catch (e) { fail(el.querySelector('#nx-wb'), e); }
     screenChanged();
   }
 
@@ -363,7 +363,7 @@
   function whyBtn(w, item, kind, ref) {
     if (!w) return '';
     const k = 'w' + (++whyN); WHY.set(k, { w, item, kind, ref }); if (WHY.size > 400) WHY.delete(WHY.keys().next().value);
-    return `<button class="nx-whyb" data-why="${k}" aria-label="Why? ${esc(String(item || '').slice(0, 60))}">Why?</button>`;
+    return `<button class="nx-whyb" data-why="${k}" aria-label="Why? ${esc(String(item || '').slice(0, 60))}">Why</button>`;
   }
   const whenOf = t => { const d = new Date(t); return isNaN(d) ? String(t || '') : (/^\d{4}-\d\d-\d\d$/.test(String(t)) ? fmtDay(t) : ukTime(d)); };
   function whySheet(k) {
@@ -413,7 +413,7 @@
     if (!c) { try { const d = await api('neuro=commitments'); cmCache = d; c = d.open.concat(d.closed).find(x => x.id === id); } catch (e) {} }
     if (!c) { say('That commitment is no longer here.'); return; }
     const due = c.due_label ? (c.overdue ? 'Was due ' : 'Due ') + c.due_label : 'No date yet';
-    openSheet('Commitment', `<p class="nx-lead">${esc(c.what)}</p><p class="nx-small">${esc(due)}${c.who ? ' · ' + esc(c.who) : ''} · ${esc(c.status)}</p>${c.quote ? `<p class="nx-small">You said: “${esc(c.quote)}”</p>` : ''}${whyBtn(c.why, c.what, 'commitment', c.id)}
+    openSheet('Commitment', `<p class="nx-lead">${esc(c.what)}</p><div class="nx-wrow"><p class="nx-small tx">${esc(due)}${c.who ? ' · ' + esc(c.who) : ''} · ${esc(c.status)}</p>${whyBtn(c.why, c.what, 'commitment', c.id)}</div>${c.quote ? `<p class="nx-small">You said: “${esc(c.quote)}”</p>` : ''}
       <p class="nx-k">${c.due_at && new Date(c.due_at) < new Date() && c.status === 'open' ? 'Did you do it?' : 'Update'}</p>
       <div class="nx-row2"><button data-s="done">Done</button><button class="ghost" data-s="missed">Missed</button><button class="ghost" data-s="dropped">Drop</button></div>
       <form class="nx-inline" id="nx-cmr"><input maxlength="600" placeholder="What happened? Or a new time" aria-label="Reply"><button>Reply</button></form>
@@ -457,7 +457,7 @@
       const sec = x => `<div class="nx-rvs"><div class="h"><strong>${esc(x.title)}</strong>${whyBtn(x.why, x.title + ' this week', 'review_' + x.key)}</div><div class="nx-rvf">${x.facts.map(f => `<div><b>${esc(String(f.value))}</b><span>${esc(f.label)}</span>${f.sub ? `<small>${esc(f.sub)}</small>` : ''}</div>`).join('')}</div>${(x.items || []).length ? `<ul class="nx-ledger">${x.items.map(i => `<li${i.id ? ` data-rc="${i.id}" role="button" tabindex="0"` : ''}>${esc(i.text)}${i.status ? ` <i class="nx-chip ${esc(i.status === 'open' ? 'pending' : 'denied')}">${esc(i.status === 'open' ? 'overdue' : i.status)}</i>` : ''}</li>`).join('')}</ul>` : ''}</div>`;
       el.innerHTML = `<p class="nx-rvhead">${esc(d.headline)}</p>` + d.sections.map(sec).join('') +
         (d.learned.length ? `<p class="nx-k">What Freya learned about you this week</p>${d.learned.map(l => `<div class="nx-obs" data-lk="${esc(l.kind)}" data-lid="${l.id}"><p class="t">${esc(l.text)}</p><div class="nx-row2"><button class="ghost sm" data-ok>That's right</button><button class="ghost sm" data-fix>Correct it</button></div></div>`).join('')}` : '') +
-        (d.focus.length ? `<p class="nx-k">Focus for next week</p><ol class="nx-focus">${d.focus.map(f => `<li>${esc(f.text)}${whyBtn(f.why, f.text, 'review_focus')}</li>`).join('')}</ol>` : '') +
+        (d.focus.length ? `<p class="nx-k">Focus for next week</p><ol class="nx-focus">${d.focus.map(f => `<li class="nx-wrow"><span class="tx">${esc(f.text)}</span>${whyBtn(f.why, f.text, 'review_focus')}</li>`).join('')}</ol>` : '') +
         (d.left_out.length ? `<p class="nx-small nx-warn">Left out (no real data): ${d.left_out.map(x => esc(x.label) + ' (' + esc(x.reason) + ')').join(', ')}</p>` : '') +
         `<p class="nx-small">${esc(d.note)}</p><div class="nx-row2"><button class="ghost" id="nx-rv-talk">Talk it through</button><button class="ghost" id="nx-rv-new">Refresh</button></div>`;
       el.querySelectorAll('[data-rc]').forEach(li => li.onclick = () => commitSheet(+li.dataset.rc));
@@ -480,7 +480,7 @@
     const el = cb('nx-traj'); if (!el) return;
     try {
       const d = await api('neuro=trajectory');
-      const row = (x, cls) => `<li class="${cls}"><div class="l"><strong>${esc(x.label)}</strong><small>${esc(x.evidence)}</small></div><div class="v"><span>${esc(fmtVal(x.before, x.unit))}</span><i aria-hidden="true">→</i><b>${esc(fmtVal(x.now, x.unit))}</b></div><em class="${cls}">${esc(fmtChange(x))}</em>${whyBtn(x.why, x.label, 'trajectory')}</li>`;
+      const row = (x, cls) => `<li class="${cls}"><div class="l tx"><strong>${esc(x.label)}</strong><small>${esc(x.evidence)}</small></div><div class="v"><span>${esc(fmtVal(x.before, x.unit))}</span><i aria-hidden="true">→</i><b>${esc(fmtVal(x.now, x.unit))}</b></div><em class="${cls}">${esc(fmtChange(x))}</em>${whyBtn(x.why, x.label, 'trajectory')}</li>`;
       const P = d.period || {};
       el.innerHTML = `<div class="nx-verdict ${d.verdict === 'Improvement' ? 'up' : d.verdict === 'Downfall' ? 'down' : ''}"><strong>${esc(d.verdict)}</strong><small>${P.now_from ? esc(fmtRange(P.before_from, P.before_to)) + ' vs ' + esc(fmtRange(P.now_from, P.now_to)) : esc(P.now || '')}</small></div>` +
         (d.good.length ? `<p class="nx-k">The good</p><ul class="nx-traj">${d.good.map(x => row(x, 'good')).join('')}</ul>` : '') +
@@ -515,7 +515,7 @@
     try {
       const d = await api('neuro=learned');
       const L = prefs.learning || {};
-      el.innerHTML = `<div class="nx-pills"><span class="${L.conversations ? 'on' : ''}">Conversations ${L.conversations ? 'on' : 'off'}</span><span class="${L.checkins ? 'on' : ''}">Check-ins ${L.checkins ? 'on' : 'off'}</span><span class="${L.sleep ? 'on' : ''}">Sleep Focus ${L.sleep ? 'on' : 'off'}</span></div><p class="nx-small">Change these in Settings. No raw audio is ever kept.</p>` + (d.observations.length ? d.observations.map(o => `<article class="nx-obs" data-id="${o.id}"><p class="t">${esc(o.text)}</p><p class="nx-small">${esc(o.domain)} · ${esc(o.confidence)} confidence · ${ukTime(o.created_at)}${whyBtn({ reason: o.evidence ? 'Based on: ' + o.evidence : 'A pattern Freya noticed.', sources: [{ label: o.source || 'your conversations with Freya', at: o.created_at }], confidence: o.confidence }, o.text, 'observation', o.id)}</p>${o.evidence ? `<p class="nx-small">Evidence: ${esc(o.evidence)}</p>` : ''}<div class="nx-row2"><button class="ghost sm" data-e="${o.id}">Correct</button><button class="ghost sm" data-d="${o.id}">Delete</button></div></article>`).join('') : '<p class="nx-empty">Nothing yet. Freya only learns in the windows you allow.</p>');
+      el.innerHTML = `<div class="nx-pills"><span class="${L.conversations ? 'on' : ''}">Conversations ${L.conversations ? 'on' : 'off'}</span><span class="${L.checkins ? 'on' : ''}">Check-ins ${L.checkins ? 'on' : 'off'}</span><span class="${L.sleep ? 'on' : ''}">Sleep Focus ${L.sleep ? 'on' : 'off'}</span></div><p class="nx-small">Change these in Settings. No raw audio is ever kept.</p>` + (d.observations.length ? d.observations.map(o => `<article class="nx-obs" data-id="${o.id}"><div class="nx-wrow"><p class="t tx">${esc(o.text)}</p>${whyBtn({ reason: o.evidence ? 'Based on: ' + o.evidence : 'A pattern Freya noticed.', sources: [{ label: o.source || 'your conversations with Freya', at: o.created_at }], confidence: o.confidence }, o.text, 'observation', o.id)}</div><p class="nx-small">${esc(o.domain)} · ${esc(o.confidence)} confidence · ${ukTime(o.created_at)}</p>${o.evidence ? `<p class="nx-small">Evidence: ${esc(o.evidence)}</p>` : ''}<div class="nx-row2"><button class="ghost sm" data-e="${o.id}">Correct</button><button class="ghost sm" data-d="${o.id}">Delete</button></div></article>`).join('') : '<p class="nx-empty">Nothing yet. Freya only learns in the windows you allow.</p>');
       el.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { try { await act('neuro_learned', { id: +b.dataset.d, remove: true }); loadLearned(); say('Deleted'); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const a = b.closest('.nx-obs'), t = a.querySelector('.t'); a.innerHTML = `<form class="nx-inline"><input maxlength="300" value="${esc(t.textContent)}" aria-label="Correct this"><button>Save</button></form>`; a.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await act('neuro_learned', { id: +a.dataset.id, text: a.querySelector('input').value }); loadLearned(); } catch (x) { say(x.message); } }; });
     } catch (e) { fail(el, e); }
