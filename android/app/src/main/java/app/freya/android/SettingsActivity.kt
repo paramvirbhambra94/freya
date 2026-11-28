@@ -141,7 +141,7 @@ class SettingsActivity : Activity() {
 
         // ---- Limited, opt-in listening ----
         val L = Prefs.learning(this)
-        val listen = section("Listening", "Freya only listens in windows you allow and start. A notification with Stop is shown the whole time. No audio is ever stored, only what she works out from it.")
+        val listen = section("Listening", "Freya only listens in windows you allow and start. A small Neuro symbol shows in the status bar the whole time (Sleep Focus has a Stop button in it). No audio is ever stored, only what she works out from it.")
         listenAnchor = list.getChildAt(list.childCount - 3)
         row(listen, "Microphone", mic, "Needed for every listening window") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
         row(listen, "Notifications", notif, "Shows the listening indicator and its Stop button") {
@@ -150,7 +150,7 @@ class SettingsActivity : Activity() {
         }
         Channels.ensure(this)
         val ind = nm.getNotificationChannel(Channels.LISTEN_ON)?.importance ?: 0
-        row(listen, "Listening indicator", notif && ind != NotificationManager.IMPORTANCE_NONE, "Must stay on so you always see when she listens") {
+        row(listen, "Neuro symbol", notif && ind != NotificationManager.IMPORTANCE_NONE, "Silent status-bar symbol; must stay on so you always know when she listens") {
             open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, Channels.LISTEN_ON))
         }
         row(listen, "Run in background", battery, "Battery: Unrestricted, so Sleep Focus works with the screen off") {

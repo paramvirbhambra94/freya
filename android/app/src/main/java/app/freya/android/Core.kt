@@ -19,20 +19,25 @@ object Prefs {
 }
 
 object Channels {
-    const val LISTEN = "listen"
-    const val LISTEN_ON = "listening"
+    // 1.1.1: one quiet status channel for the mic (wake word + Sleep Focus). Android requires a notification while a
+    // foreground service uses the microphone, so it is kept to the minimum: a small NE icon in the status bar, no sound,
+    // no vibration, no banner, hidden on the lock screen. New channel id so the quiet settings apply on update.
+    const val STATUS = "neuro_status"
+    const val LISTEN = STATUS
+    const val LISTEN_ON = STATUS
+    private val LEGACY = listOf("listen", "listening")
     const val WAKE = "wake"
     const val ALARM = "alarm"
     const val INFO = "info"
     const val NUDGE = "nudge"
     fun ensure(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(LISTEN, "Wake word", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Shown while Freya listens for her name"; setShowBadge(false)
+        nm.createNotificationChannel(NotificationChannel(STATUS, "Neuro status", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Small Neuro symbol while the microphone is in use (wake word or Sleep Focus). Silent."
+            setShowBadge(false); setSound(null, null); enableVibration(false); enableLights(false)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
         })
-        nm.createNotificationChannel(NotificationChannel(LISTEN_ON, "Listening indicator", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Always shown while Freya listens in a window you started (Sleep Focus), with a Stop button"; setShowBadge(false)
-        })
+        for (id in LEGACY) try { nm.deleteNotificationChannel(id) } catch (e: Exception) {}
         nm.createNotificationChannel(NotificationChannel(WAKE, "Wake-up", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Opens Neuro when you say her name"; setSound(null, null); setShowBadge(false)
         })

@@ -89,24 +89,17 @@ class WakeWordService : Service() {
     private fun buildNotification(): Notification {
         Channels.ensure(this)
         val open = PendingIntent.getActivity(this, 3, Intent(this, SettingsActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val base = { Notification.Builder(this, Channels.STATUS)
+            .setSmallIcon(R.drawable.ic_stat).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open) }
         return if (SleepFocus.active) {
             val stop = PendingIntent.getService(this, 7, Intent(this, WakeWordService::class.java).setAction(ACTION_SLEEP_STOP), PendingIntent.FLAG_IMMUTABLE)
-            Notification.Builder(this, Channels.LISTEN_ON)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(if (SleepFocus.held) "Freya · Sleep Focus paused" else "Freya is listening · Sleep Focus")
-                .setContentText(if (SleepFocus.held) "Paused for Private / Salah. Nothing is recorded." else "Sound levels only, worked out on your phone. No audio is kept.")
-                .setOngoing(true).setContentIntent(open).setUsesChronometer(true).setWhen(SleepFocus.startedAt)
+            base().setContentTitle(if (SleepFocus.held) "Neuro · Sleep Focus paused" else "Neuro · Sleep Focus")
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
                 .build()
         } else {
-            val off = PendingIntent.getService(this, 4, Intent(this, WakeWordService::class.java).setAction(ACTION_OFF), PendingIntent.FLAG_IMMUTABLE)
-            Notification.Builder(this, Channels.LISTEN)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Freya is listening for her name")
-                .setContentText("Say “Freya”. Audio stays on your phone.")
-                .setOngoing(true).setContentIntent(open)
-                .addAction(Notification.Action.Builder(null, "Turn off", off).build())
-                .build()
+            // Wake word: just the symbol. Tap opens Neuro settings (turn it off there).
+            base().setContentTitle("Neuro").build()
         }
     }
 

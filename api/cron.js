@@ -102,7 +102,13 @@ async function ownerRun(req, res, othersSections) {
     const salahNow = !!s.salahMode; // praying in front of the camera: nothing may buzz him
     const send = async (key, msg) => { if (salahNow) { out.push('held:' + key); return; } if (msg.url === '/' && /\?\s*$/.test(msg.body || '')) msg = { ...msg, url: '/?ask=' + encodeURIComponent(String(msg.body).slice(0, 300)) }; if (await claim(key)) { const n = await sendPush(msg); if (!n) await unclaim(key); else out.push(key); } };
 
-    for (const [i, n] of NAMES.entries()) {
+    // Prayer pop-ups (adhan nudge + post-window check-in) are paused at the owner's request (28 Nov 2026) while he
+    // redesigns them with his partner. Salah tracking, evidence logging and Pray with Freya are unaffected.
+    // Re-enable: set the PRAYER_ALERTS=on environment variable (Vercel), or flip PRAYER_ALERTS_DEFAULT below.
+    const PRAYER_ALERTS_DEFAULT = false;
+    const prayerAlerts = process.env.PRAYER_ALERTS ? process.env.PRAYER_ALERTS === 'on' : PRAYER_ALERTS_DEFAULT;
+    if (!prayerAlerts) out.push('prayer_alerts_paused');
+    for (const [i, n] of (prayerAlerts ? NAMES : []).entries()) {
       const p = today.prayers[n], a = toMin(p.adhan), q = p.iqamah ? toMin(p.iqamah) : a + 10;
       const logged = DONE.includes((prayerHabit(n) || {}).today);
       const nextA = i < 4 ? toMin(today.prayers[NAMES[i + 1]].adhan) : 24 * 60;
