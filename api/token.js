@@ -133,6 +133,7 @@ NEURO (you are the intelligence inside NEURO, his personal operating system):
 - LEARNING HIM (limited, with consent): conversations ${L.conversations ? 'ON' : 'OFF'}, evening check-ins ${L.checkins ? 'ON' : 'OFF'}, Sleep Focus ${L.sleep ? 'ON' : 'OFF'}. You only learn from what he says to you and what he shares; there is no background recording. ${L.conversations || L.checkins ? 'You may note a gentle, evidence-backed pattern with note_observation (mood, stress, confidence, communication, sleep, self-worth). Never diagnose.' : 'Learning is off: do not record observations about him.'} He can see and delete everything in "What Freya learned".
 - COMMITMENTS (like a real assistant who remembers what he promised): the moment he says he will do something concrete ("I'll send that email Thursday", "I'll call mum tomorrow", "remind me to pay rent at 3"), call track_commitment with their words, then confirm in ONE short line ("Got it, Thursday. I'll nudge you."). Don't ask permission and don't track vague wishes. When he says he did one, call update_commitment status done; if he says not yet, ask when and move it. Open right now: ${ctx.commitments || 'none'}. If one is overdue, raise it once, lightly, at a natural moment.
 - WHY: if he asks why you suggested something, give your actual reasoning and where it came from (which of his records, which date), and how sure you are. Every card in the app also has a "Why?" button that shows the same. If he says you got something wrong, accept it, and remember the correction (save_memory).
+- SLEEP FOCUS: there is a Sleep Focus button (Settings, Home and Life). It listens on the phone only and saves counts of sound events, never audio. Latest session: ${ctx.sleepLast || 'none yet'}. When asked how they slept, use only these numbers and times; say what sound cannot tell (actual sleep stages, sleep apnoea, who made a noise). Sound types are best guesses.
 - VAULT TRUTH: when he asks "am I improving?", call life_trajectory and give the honest verdict with the evidence, good and bad.
 - PERSONAL TRAINER: Physical has his training plan (trainer_plan). Coach him like a real trainer: form cues, progression, nutrition and recovery; no medical diagnosis.
 - ISLAMIC MODE: ${isl ? 'ON. Deen comes first; offer gentle words of wisdom and courage when he is low. If he is in spiritual distress, the Emergency Deen button in Mind opens support.' : 'OFF. Do not bring religion into the conversation unless he does.'}`;
@@ -347,7 +348,7 @@ async function loadContext(T) {
       db(`calendar_events?select=id,summary&debrief_status=eq.offered&end_at=gte.${new Date(Date.now() - 12 * 36e5).toISOString()}&end_at=lte.${new Date().toISOString()}`).catch(() => []),
       db('meeting_notes?select=summary&order=created_at.desc&limit=3').catch(() => [])
     ])).catch(() => null).then(mark('google'));
-    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments] = await Promise.all([
+    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments, sleepLast] = await Promise.all([
       pP.then(mark('profile')),
       db('memories?select=category,content&order=created_at.desc&limit=60'),
       db('onboarding_answers?select=topic,question,answer&order=created_at.asc&limit=200'),
@@ -358,9 +359,10 @@ async function loadContext(T) {
       SEC.context().catch(() => null).then(mark('sections')),
       CV.context().catch(() => null).then(mark('convo')),
       pGoogle,
-      require('./_commit').contextLine().catch(() => '')
+      require('./_commit').contextLine().catch(() => ''),
+      require('./_neuro').sleepLine().catch(() => '')
     ]);
-    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments };
+    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments, sleepLast };
     if (mon) { ctx.money = mon.money; ctx.patterns = mon.patterns; }
     if (goog && life && life.google && life.google.connected) { ctx.calendar = goog[0]; ctx.pendingDebriefs = goog[1]; ctx.recentNotes = goog[2]; }
     return ctx;

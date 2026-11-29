@@ -7,11 +7,11 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8097/', OUT = process.env.OUT
 const TESTER = process.env.TESTER_ID || 'b0000000-0000-4000-8000-0000000000aa';
 const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor(Math.random() * 23)]).join('');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); const ONLY = process.env.SIZES ? process.env.SIZES.split(',') : null;
   const probs = [], errors = []; let pass = 0;
-  for (const who of ['owner', 'tester']) for (const [W, H, desk] of [[412, 891], [412, 915], [1440, 900, true]]) {
+  for (const who of ['owner', 'tester']) for (const [W, H, desk] of [[412, 891], [412, 915], [1440, 900, true]].filter(x => !ONLY || ONLY.includes(x[0] + 'x' + x[1]))) {
     const tag = `${who}-${W}x${H}`;
-    const ctx = await b.newContext({ viewport: { width: W, height: H }, isMobile: !desk, hasTouch: !desk, deviceScaleFactor: 1 });
+    const ctx = await b.newContext({ viewport: { width: W, height: H }, isMobile: !desk, hasTouch: !desk, deviceScaleFactor: 1, permissions: ['microphone'] });
     const tok = await sign(who === 'owner' ? { sub: 'owner', exp: Date.now() + 864e5 } : { sub: 'user', uid: TESTER, exp: Date.now() + 864e5 });
     await ctx.addCookies([{ name: 'freya_s', value: tok, url: BASE }]);
     await ctx.addInitScript(() => { sessionStorage.setItem('fsplash', '1'); window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} }; });
@@ -45,6 +45,20 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
     await p.evaluate(() => document.querySelector('#n-nav [data-page=vault]').click()); await p.waitForTimeout(1800); await audit('vault');
     const head = await p.textContent('#nx-review .nx-rvhead').catch(() => ''); if (!head) probs.push(tag + ': weekly review missing');
     await p.click('#nx-review .nx-whyb').catch(() => probs.push(tag + ': no Why on the review')); await p.waitForTimeout(500); await audit('review-why');
+    // Sleep Focus: Settings button -> privacy notice -> full-screen night mode -> Stop -> tiredness -> summary (fake mic)
+    await p.evaluate(() => document.getElementById('nx-sheet-back').click()).catch(() => {}); await p.waitForTimeout(300);
+    await p.evaluate(() => window.freyaNeuro.go('settings')); await p.waitForTimeout(1200); await audit('settings-sleep');
+    if (!(await p.$('#nx-sl-set'))) probs.push(tag + ': no Sleep Focus button in Settings');
+    await p.click('#nx-sl-set'); await p.waitForTimeout(500); await audit('sleep-notice');
+    if (!/no audio leaves your phone/i.test(await p.textContent('#nx-sheet-body'))) probs.push(tag + ': privacy notice missing');
+    await p.click('#nx-sl-go'); await p.waitForTimeout(6000);
+    if (!(await p.$('#nx-sleepfs:not([hidden])'))) probs.push(tag + ': night screen not shown'); await audit('sleep-night');
+    await p.evaluate(() => { window.__sleepMinMin = 0; }); await p.click('#nx-sfs-stop'); await p.waitForTimeout(600);
+    await p.click('#nx-sheet-body [data-t="5"]').catch(() => probs.push(tag + ': no tiredness question')); await p.waitForTimeout(1500);
+    if (!/Your night/.test(await p.textContent('#nx-sheet-title'))) probs.push(tag + ': no morning summary'); await audit('sleep-summary');
+    await p.evaluate(() => document.getElementById('nx-sheet-back').click()).catch(() => {}); await p.waitForTimeout(300);
+    await p.evaluate(() => window.freyaNeuro.go('home')); await p.waitForTimeout(1500);
+    if (!/Last:/.test(await p.textContent('#nx-slh-t').catch(() => ''))) probs.push(tag + ': Home Sleep Focus card has no last night');
     await ctx.close();
   }
   await b.close();
@@ -91,7 +105,7 @@ async function AUDIT(p, name, probs, OUT) {
     // 3. fixed chrome overlap
     const bar = document.getElementById('appbar'), nav = document.getElementById('n-nav');
     const fixed = [bar, nav, document.getElementById('textbar'), document.getElementById('nx-listen')].filter(vis);
-    const known = ['appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
+    const known = ['appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock', 'nx-sleepfs'];
     [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
     if (!sheetOpen) {
       const bb = box(bar); if (bb.top < 0) out.push('appbar above viewport');

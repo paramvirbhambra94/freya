@@ -230,9 +230,21 @@ async function sleepSave(b) {
   const st = new Date(b.started_at), en = new Date(b.ended_at);
   if (!(st < en) || en - st > 16 * 36e5) return { ok: false, error: 'Bad session times' };
   const sm = b.summary || {}, num = (x, max) => Math.max(0, Math.min(max, Math.round(+x || 0)));
-  const summary = { minutes: num((en - st) / 6e4, 960), loud_events: num(sm.loud_events, 5000), snore_like_min: num(sm.snore_like_min, 960), quiet_pct: num(sm.quiet_pct, 100), interrupted: !!sm.interrupted, note: 'Derived on your phone from sound levels. No audio was recorded or uploaded. Session length is not proven sleep; this is not a medical assessment.' };
+  const KINDS = ['loud', 'snore', 'cough', 'talk', 'move'], ev = sm.events && typeof sm.events === 'object' ? sm.events : {};
+  const events = Object.fromEntries(KINDS.map(k => [k, num(ev[k], 5000)]));
+  // Timeline: 15-minute buckets of event counts; loudest: top moments (time, kind, level above the room's baseline in dB).
+  const timeline = (Array.isArray(sm.timeline) ? sm.timeline : []).slice(0, 64).map(x => ({ at: isNaN(new Date(x && x.at)) ? null : new Date(x.at).toISOString(), ...Object.fromEntries(KINDS.map(k => [k, num(x && x[k], 500)])) })).filter(x => x.at);
+  const loudest = (Array.isArray(sm.loudest) ? sm.loudest : []).slice(0, 5).map(x => ({ at: isNaN(new Date(x && x.at)) ? null : new Date(x.at).toISOString(), kind: KINDS.includes(x && x.kind) ? x.kind : 'loud', db: num(x && x.db, 80) })).filter(x => x.at);
+  const summary = { minutes: num((en - st) / 6e4, 960), loud_events: num(sm.loud_events, 5000), snore_like_min: num(sm.snore_like_min, 960), quiet_pct: num(sm.quiet_pct, 100), interrupted: !!sm.interrupted, events, timeline, loudest, clips_on_device: num(sm.clips_on_device, 50), note: 'Worked out on your phone from sound only. No audio was uploaded. Sound types are best guesses; session length is not proven sleep; this is not a medical assessment.' };
   await db('neuro_sleep', { method: 'POST', body: { started_at: st.toISOString(), ended_at: en.toISOString(), summary, tiredness: b.tiredness != null ? num(b.tiredness, 10) : null } });
   return { ok: true, summary };
+}
+// One line for Freya: the latest session in plain numbers (real data only).
+async function sleepLine() {
+  const r = (await db('neuro_sleep?select=started_at,ended_at,summary&order=started_at.desc&limit=1').catch(() => []))[0]; if (!r) return '';
+  const s = r.summary || {}, e = s.events || {}, hh = d => new Date(d).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+  const peak = (s.timeline || []).map(b => ({ at: b.at, n: (b.snore || 0) + (b.loud || 0) + (b.cough || 0) + (b.talk || 0) + (b.move || 0), snore: b.snore || 0 })).sort((a, b) => b.n - a.n)[0];
+  return `${hh(r.started_at)} to ${hh(r.ended_at)} (${new Date(r.started_at).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' })}): ${Math.round((s.minutes || 0) / 6) / 10}h, ${s.quiet_pct}% quiet, snore-like ${s.snore_like_min || 0} min, events: ${['loud', 'snore', 'cough', 'talk', 'move'].map(k => `${k} ${e[k] || 0}`).join(', ')}${peak && peak.n ? `, busiest around ${hh(peak.at)} (${peak.n} events${peak.snore ? ', ' + peak.snore + ' snore-like' : ''})` : ''}${s.interrupted ? ', interrupted (screen locked or app left)' : ''}.`;
 }
 async function sleepList() { return { sessions: await db('neuro_sleep?select=id,started_at,ended_at,summary,tiredness&order=started_at.desc&limit=14') }; }
 async function sleepDelete(id) { if (!/^[0-9a-f-]{36}$/.test(String(id))) return { ok: false }; await db(`neuro_sleep?id=eq.${id}`, { method: 'DELETE' }); return { ok: true }; }
@@ -405,4 +417,4 @@ async function finance() {
 
 async function contacts() { return { contacts: await db('emergency_contacts?select=name,phone,relation&order=id.asc').catch(() => []) }; }
 
-module.exports = { contacts, MODES, islamicOn, modeOf, learning, preferences, setLearning, setMode, holdsPush, guestState, setGuest, daily, goal, briefing, salahTimes, observations, observationEdit, learnFromTurns, addObservation, sleepSave, sleepList, sleepDelete, trajectory, futures, futuresList, futuresChoose, trainerPlan, trainer, trainerLog, connectAnalyse, connectLast, finance };
+module.exports = { contacts, MODES, islamicOn, modeOf, learning, preferences, setLearning, setMode, holdsPush, guestState, setGuest, daily, goal, briefing, salahTimes, observations, observationEdit, learnFromTurns, addObservation, sleepSave, sleepLine, sleepList, sleepDelete, trajectory, futures, futuresList, futuresChoose, trainerPlan, trainer, trainerLog, connectAnalyse, connectLast, finance };

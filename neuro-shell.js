@@ -115,10 +115,11 @@
   // ---------------- home ----------------
   function renderHome() {
     root.innerHTML = card('nx-approvals', 'Waiting for you') + (isOwner() ? '' : '<section class="nx-card nx-start" id="nx-start" hidden></section>') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') + card('nx-commit', 'Commitments', '<span class="nx-tag" id="nx-cmtag">Freya keeps track</span>') +
+      `<section class="nx-card nx-slcard" id="nx-slhome"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2><span class="nx-tag">On this phone</span></div><p class="nx-small" id="nx-slh-t">Freya listens while you sleep and shows you the patterns in the morning.</p><div class="nx-row2"><button id="nx-slh-go">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button><button class="ghost" id="nx-slh-last" hidden>Last night</button></div></section>` +
       `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the one that wins, and why.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
       card('nx-prio', 'Priorities today');
     $('nx-approvals').hidden = true;
-    loadApprovals(); loadBrief(); loadCommitments(); loadPriorities(); if (!isOwner()) loadStart(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
+    $('nx-slh-go').onclick = () => sleep.open(); loadSleepHome(); loadApprovals(); loadBrief(); loadCommitments(); loadPriorities(); if (!isOwner()) loadStart(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
     $('nx-fut-talk').onclick = () => { setPage('futures'); window.freyaFutures && freyaFutures.startVoice(''); };
     $('nx-fut-open').onclick = () => setPage('futures');
   }
@@ -320,7 +321,7 @@
       };
     }
     S('nx-checkin').onclick = () => { if (!prefs.learning.checkins && !prefs.learning.conversations) say('Check-in starts. Turn on learning in Settings if you want Freya to remember patterns.'); closeSheet(); window.freyaCheckin && freyaCheckin(); };
-    S('nx-sleep').onclick = () => { sleep.on ? sleep.stop() : sleep.start(); };
+    S('nx-sleep').onclick = () => { sleep.on ? sleep.stop() : sleep.open(); };
     S('nx-mindsec').onclick = () => openSec('mind');
     screenChanged();
   }
@@ -531,9 +532,15 @@
     el.querySelectorAll('[data-fid], #nx-fh-open').forEach(li => li.onclick = () => setPage('futures'));
     } catch (e) { fail(el, e); }
   }
+  async function loadSleepHome() {
+    const t = $('nx-slh-t'), b = $('nx-slh-last'); if (!t) return;
+    try { const d = await api('neuro=sleep'), s = d.sessions[0]; if (!s) return; const m = s.summary || {}, e = m.events || {};
+      t.textContent = `Last: ${ukTime(s.started_at)} · ${Math.round((m.minutes || 0) / 6) / 10}h · ${m.quiet_pct}% quiet · ${m.snore_like_min || 0} snore-like min${m.events ? ` · ${(e.cough || 0)} coughs · ${(e.talk || 0)} talking` : ''}`;
+      b.hidden = false; b.onclick = () => sleep.summary(s); } catch (e) {}
+  }
   async function loadSleep() {
     const el = cb('nx-sleepv'); if (!el) return;
-    try { const d = await api('neuro=sleep'); el.innerHTML = d.sessions.length ? `<ul class="nx-ledger">${d.sessions.map(s => `<li><strong>${ukTime(s.started_at)} · ${Math.round((s.summary.minutes || 0) / 6) / 10}h</strong><small>${s.summary.loud_events} loud sounds · ${s.summary.snore_like_min} snore-like min · ${s.summary.quiet_pct}% quiet${s.tiredness != null ? ' · tiredness ' + s.tiredness + '/10' : ''}${s.summary.interrupted ? ' · interrupted' : ''}</small><button class="ghost sm" data-sd="${s.id}">Delete</button></li>`).join('')}</ul><p class="nx-small">Session length is not proven sleep; not a medical assessment.</p>` : '<p class="nx-empty">No Sleep Focus sessions yet.</p>'; el.querySelectorAll('[data-sd]').forEach(b => b.onclick = async () => { await act('neuro_sleep_delete', { id: b.dataset.sd }).catch(() => {}); loadSleep(); }); }
+    try { const d = await api('neuro=sleep'); el.innerHTML = d.sessions.length ? `<ul class="nx-ledger">${d.sessions.map(s => `<li><strong>${ukTime(s.started_at)} · ${Math.round((s.summary.minutes || 0) / 6) / 10}h</strong><small>${s.summary.loud_events} loud sounds · ${s.summary.snore_like_min} snore-like min · ${s.summary.quiet_pct}% quiet${s.tiredness != null ? ' · tiredness ' + s.tiredness + '/10' : ''}${s.summary.interrupted ? ' · interrupted' : ''}</small><span class="nx-row2"><button class="ghost sm" data-sv="${s.id}">View</button><button class="ghost sm" data-sd="${s.id}">Delete</button></span></li>`).join('')}</ul><p class="nx-small">Session length is not proven sleep; not a medical assessment.</p>` : '<p class="nx-empty">No Sleep Focus sessions yet.</p>'; el.querySelectorAll('[data-sd]').forEach(b => b.onclick = async () => { await act('neuro_sleep_delete', { id: b.dataset.sd }).catch(() => {}); loadSleep(); }); el.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => sleep.summary(d.sessions.find(x => x.id === b.dataset.sv))); }
     catch (e) { fail(el, e); }
   }
 
@@ -542,6 +549,7 @@
     const L = prefs.learning || {};
     const tog = (attrs, title, sub) => `<label class="nx-toggle"><span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" ${attrs}><i aria-hidden="true"></i></label>`;
     root.innerHTML = `<h1 class="nx-title">Settings</h1>
+      <section class="nx-card nx-slcard"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2></div><p class="nx-small">Freya listens to your night on this phone and notes snoring, coughs, talking, movement and quiet spells. No audio leaves your phone.</p><button class="nx-wide" id="nx-sl-set">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Islamic Mode</h2></div>${tog(`id="n-islamic" ${prefs.islamicMode ? 'checked' : ''}`, 'Include deen', 'Salah, Mind &amp; Deen, wisdom and emergency deen')}<p class="nx-small" id="n-islamic-status">${prefs.configured ? 'Saved.' : 'On because you already use deen features.'}</p></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Learning you</h2><span class="nx-tag">Opt-in</span></div>
         ${tog(`data-l="conversations" ${L.conversations ? 'checked' : ''}`, 'Conversations', 'Your own words only')}
@@ -562,6 +570,7 @@
       $('nx-listen-setup').onclick = () => native('openListeningSetup');
       try { const st = JSON.parse(native('listeningStatus') || '{}'); const miss = [!st.mic && 'microphone', !st.notifications && 'notifications', !st.battery && 'battery: unrestricted'].filter(Boolean); $('nx-listen-state').textContent = miss.length ? 'Still needed on this phone: ' + miss.join(', ') + '.' : 'Phone is ready: microphone, indicator and background all set.'; } catch (e) {}
     }
+    $('nx-sl-set').onclick = () => sleep.open();
     $('n-islamic').onchange = async e => { const v = e.target.checked; e.target.disabled = true; try { await act('neuro_islamic_mode', { enabled: v }); prefs.islamicMode = v; prefs.configured = true; $('n-islamic-status').textContent = 'Saved.'; body.classList.toggle('no-deen', !v); } catch (x) { e.target.checked = !v; $('n-islamic-status').textContent = x.message; } finally { e.target.disabled = false; } };
     root.querySelectorAll('[data-l]').forEach(i => i.onchange = async () => { try { const r = await act('neuro_learning', { [i.dataset.l]: i.checked, checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); say('Saved'); } catch (e) { i.checked = !i.checked; say(e.message); } });
     $('nx-cit').onchange = async () => { try { const r = await act('neuro_learning', { checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); } catch (e) { say(e.message); } };
@@ -615,74 +624,150 @@
   $('nx-guest-end').onclick = async () => { await act('neuro_guest', { on: false }).catch(() => {}); $('nx-guestbar').hidden = true; if (window.freyaIsActive && freyaIsActive()) $('orb').click(); };
   function specialEnded() { if (!$('nx-guestbar').hidden) { $('nx-guestbar').hidden = true; act('neuro_guest', { on: false }).catch(() => {}); } }
 
-  // ---------------- Sleep Focus (on-device, derived only) ----------------
+  // ---------------- Sleep Focus (on-device, derived only; optional clips stay on this phone) ----------------
+  const KINDN = { loud: 'Loud sounds', snore: 'Snore-like', cough: 'Coughs / bursts', talk: 'Talking-like', move: 'Movement / rustle' };
+  const clipDb = () => new Promise((ok, no) => { const r = indexedDB.open('neuro-sleep', 1); r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const clips = {
+    async all() { try { const d = await clipDb(); return await new Promise(ok => { const q = d.transaction('clips').objectStore('clips').getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => ok([]); }); } catch (e) { return []; } },
+    async put(c) { try { const d = await clipDb(); d.transaction('clips', 'readwrite').objectStore('clips').put(c); } catch (e) {} },
+    async del(id) { try { const d = await clipDb(); const st = d.transaction('clips', 'readwrite').objectStore('clips'); id == null ? st.clear() : st.delete(id); } catch (e) {} }
+  };
+  const clk = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
   const sleep = {
     on: false,
-    async start() {
-      if (!prefs.learning.sleep) { say('Turn on Sleep Focus in Settings first.'); setPage('settings'); return; }
+    // Entry point for every Sleep Focus button: a one-line privacy notice, then start.
+    open() {
+      if (this.on) return this.showFs();
       if (window.freyaIsActive && freyaIsActive()) { say('End your chat with Freya first.'); return; }
+      openSheet('Sleep Focus', `<p class="nx-lead">Freya listens through the night on this phone and notes sound patterns: snoring, coughs, talking, movement and quiet spells.</p>
+        <p class="nx-small nx-privacy">Privacy: sound is analysed on this phone only. Nothing is sent to Freya's AI and no audio leaves your phone; only counts and times are saved, and you can delete any night.</p>
+        ${APPX ? '' : `<label class="nx-toggle"><span class="t"><strong>Keep short clips</strong><small>Up to 20 clips of 8 seconds after loud moments, kept on this phone only</small></span><input type="checkbox" role="switch" id="nx-sl-clips"><i aria-hidden="true"></i></label>
+        <p class="nx-small">Keep Neuro open with the screen on and your phone plugged in. ${/iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone, locking the screen or leaving the app stops the microphone.' : 'Locking the screen or leaving the app may stop listening.'}</p>`}
+        <button id="nx-sl-go" class="nx-wide">Start Sleep Focus</button>`, el => el.querySelector('#nx-sl-go').onclick = async () => {
+        const keep = !!(el.querySelector('#nx-sl-clips') || {}).checked; closeSheet();
+        if (!prefs.learning.sleep) { try { const r = await act('neuro_learning', { sleep: true }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); } catch (e) { return say(e.message); } }
+        this.start(keep);
+      });
+    },
+    async start(keepClips) {
       if (window.freyaSalah && freyaSalah.on()) return;
       if (APPX) {
         // Android app: the phone's own microphone service does the listening, so it carries on with the screen off.
         let r = {}; try { r = JSON.parse(native('sleepStart') || '{}'); } catch (e) {}
         if (!r.ok) { say(r.error || 'Sleep Focus could not start.'); return; }
         Object.assign(this, { on: true, nativeOn: true, started: new Date(r.started_at || Date.now()) });
-        this.showIndicator(); say('Sleep Focus on. You can lock your phone; tap Stop in the notification when you wake.');
-        if (sheetKey === 'mind') refresh('mind');
+        this.showIndicator(); this.showFs(); say('Sleep Focus on. You can lock your phone; tap Stop in the notification when you wake.');
         return;
       }
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       } catch (e) { say('Microphone permission is needed for Sleep Focus.'); return; }
-      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)(); try { await this.ctx.resume(); } catch (e) {}
       const src = this.ctx.createMediaStreamSource(this.stream); this.an = this.ctx.createAnalyser(); this.an.fftSize = 2048; src.connect(this.an);
-      const buf = new Float32Array(this.an.fftSize);
-      Object.assign(this, { on: true, started: new Date(), samples: 0, quiet: 0, loud: 0, lastLoud: 0, bursts: [], snoreMin: 0, hist: [], interrupted: false });
+      const buf = new Float32Array(this.an.fftSize), fq = new Float32Array(this.an.frequencyBinCount), hz = this.ctx.sampleRate / this.an.fftSize;
+      Object.assign(this, { on: true, started: new Date(), samples: 0, quiet: 0, hist: [], interrupted: false, keepClips: !!keepClips && !!window.MediaRecorder, clipN: 0, lastClip: 0,
+        ev: { loud: 0, snore: 0, cough: 0, talk: 0, move: 0 }, buckets: {}, top: [], seg: null, snoreStarts: [], snoreMin: 0 });
       try { this.lock = await navigator.wakeLock.request('screen'); } catch (e) { this.lock = null; }
       this.timer = setInterval(() => {
         this.an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
-        const rms = Math.sqrt(s / buf.length); this.samples++;
-        this.hist.push(rms); if (this.hist.length > 240) this.hist.shift();
-        const base = [...this.hist].sort((a, b) => a - b)[Math.floor(this.hist.length * 0.2)] || rms;
-        if (rms < base * 1.6) this.quiet++;
-        const t = Date.now();
-        if (this.samples > 20 && rms > Math.max(base * 3.5, 0.015) && t - this.lastLoud > 1000) { this.loud++; this.lastLoud = t; this.bursts.push(t); }
-        this.bursts = this.bursts.filter(b => t - b < 60e3);
-        if (this.samples % 120 === 0) { const iv = this.bursts.slice(1).map((b, i) => (b - this.bursts[i]) / 1000); const m = iv.reduce((a, b) => a + b, 0) / (iv.length || 1); const sd = Math.sqrt(iv.reduce((a, b) => a + (b - m) * (b - m), 0) / (iv.length || 1)); if (iv.length >= 5 && m >= 2 && m <= 7 && sd < 1.6) this.snoreMin++; }
+        const rms = Math.sqrt(s / buf.length), t = Date.now(); this.samples++;
+        this.hist.push(rms); if (this.hist.length > 480) this.hist.shift();
+        const base = Math.max([...this.hist].sort((a, b) => a - b)[Math.floor(this.hist.length * 0.2)] || rms, 1e-4);
+        const active = this.samples > 20 && rms > Math.max(base * 2.5, 0.006);
+        if (!active) this.quiet++;
+        if (active) {
+          this.an.getFloatFrequencyData(fq); let num = 0, den = 0; for (let i = 2; i < fq.length; i++) { const m = Math.pow(10, fq[i] / 20); num += m * i * hz; den += m; }
+          const c = den ? num / den : 0;
+          if (!this.seg) this.seg = { t0: t, peak: 0, cs: 0, n: 0, off: 0 };
+          Object.assign(this.seg, { peak: Math.max(this.seg.peak, rms), cs: this.seg.cs + c, n: this.seg.n + 1, off: 0 });
+        } else if (this.seg && ++this.seg.off >= 2) { this.endSeg(base, t); }
+        if (this.samples % 240 === 0) { // each minute: regular snore-like rhythm (2-8 s apart, steady)
+          const st = this.snoreStarts.filter(x => t - x < 60e3); this.snoreStarts = st;
+          const iv = st.slice(1).map((b, i) => (b - st[i]) / 1000), m = iv.reduce((a, b) => a + b, 0) / (iv.length || 1), sd = Math.sqrt(iv.reduce((a, b) => a + (b - m) * (b - m), 0) / (iv.length || 1));
+          if (iv.length >= 4 && m >= 2 && m <= 8 && sd < 2) this.snoreMin++;
+        }
+        if (this.samples % 4 === 0) this.tickFs();
         if ((window.freyaSalah && freyaSalah.on()) || body.dataset.mode === 'private') this.stop(true);
-      }, 500);
-      this.showIndicator();
-      say('Sleep Focus on. Keep Neuro open with the screen dimmed; tap Stop when you wake.');
-      if (sheetKey === 'mind') refresh('mind');
+      }, 250);
+      this.showIndicator(); this.showFs();
     },
-    showIndicator() { $('nx-listen-t').textContent = 'Sleep Focus · listening, no audio kept'; $('nx-listen').hidden = false; },
+    // One sound event ended: best-guess type from length, loudness and pitch (no audio kept, nothing uploaded).
+    endSeg(base, t) {
+      const g = this.seg; this.seg = null; const dur = (t - g.t0) / 1000, c = g.cs / g.n;
+      const kind = g.peak >= Math.max(base * 10, 0.08) ? 'loud' : dur < 0.75 ? (g.peak > base * 5 ? 'cough' : 'move') : (c < 600 && dur <= 4) ? 'snore' : (c >= 600 && c <= 3500 && dur >= 1) ? 'talk' : 'move';
+      this.ev[kind]++; if (kind === 'snore') this.snoreStarts.push(g.t0);
+      const b = new Date(Math.floor(g.t0 / 9e5) * 9e5).toISOString(); (this.buckets[b] = this.buckets[b] || { at: b, loud: 0, snore: 0, cough: 0, talk: 0, move: 0 })[kind]++;
+      const db = Math.round(20 * Math.log10(g.peak / base)); this.top.push({ at: new Date(g.t0).toISOString(), kind, db }); this.top.sort((x, y) => y.db - x.db); this.top.length = Math.min(this.top.length, 5);
+      if (this.keepClips && this.clipN < 20 && t - this.lastClip > 120e3 && kind !== 'move') this.clip(kind, g.t0);
+    },
+    clip(kind, at) {
+      try {
+        const rec = new MediaRecorder(this.stream), parts = []; this.lastClip = Date.now(); this.clipN++;
+        rec.ondataavailable = e => e.data.size && parts.push(e.data);
+        rec.onstop = () => parts.length && clips.put({ id: at + '-' + kind, at: new Date(at).toISOString(), kind, session: this.started.toISOString(), blob: new Blob(parts, { type: rec.mimeType }) });
+        rec.start(); setTimeout(() => { try { rec.stop(); } catch (e) {} }, 8000);
+      } catch (e) {}
+    },
+    showIndicator() { $('nx-listen-t').textContent = 'Sleep Focus · listening, no audio leaves this phone'; $('nx-listen').hidden = false; },
+    showFs() {
+      let f = $('nx-sleepfs'); if (!f) { f = document.createElement('div'); f.id = 'nx-sleepfs'; f.setAttribute('role', 'dialog'); f.setAttribute('aria-label', 'Sleep Focus');
+        f.innerHTML = `<div class="c" id="nx-sfs-clock"></div><p class="s" id="nx-sfs-s">Listening · no audio leaves this phone</p><p class="n" id="nx-sfs-n"></p><button id="nx-sfs-stop">Stop · I'm awake</button><button class="link" id="nx-sfs-hide">Back to Neuro</button>`;
+        document.body.appendChild(f); $('nx-sfs-stop').onclick = () => this.stop(); $('nx-sfs-hide').onclick = () => { f.hidden = true; }; }
+      f.hidden = false; this.tickFs();
+    },
+    tickFs() {
+      const c = $('nx-sfs-clock'); if (!c) return; c.textContent = clk(Date.now());
+      const mins = Math.round((Date.now() - (this.started || Date.now())) / 6e4);
+      $('nx-sfs-n').textContent = this.ev ? `${Math.floor(mins / 60)}h ${mins % 60}m · ${Object.values(this.ev).reduce((a, b) => a + b, 0)} sounds noted` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+    },
+    hideFs() { const f = $('nx-sleepfs'); if (f) f.hidden = true; },
     resumeNative() {
       if (!APPX) return;
-      try { const st = JSON.parse(native('listeningStatus') || '{}'); if (st.active && !this.on) { Object.assign(this, { on: true, nativeOn: true, started: new Date(st.started_at) }); this.showIndicator(); } if (!st.active && this.on && this.nativeOn) { this.on = false; $('nx-listen').hidden = true; } } catch (e) {}
+      try { const st = JSON.parse(native('listeningStatus') || '{}'); if (st.active && !this.on) { Object.assign(this, { on: true, nativeOn: true, started: new Date(st.started_at) }); this.showIndicator(); } if (!st.active && this.on && this.nativeOn) { this.on = false; $('nx-listen').hidden = true; this.hideFs(); } } catch (e) {}
       const pend = native('sleepPending'); if (pend && !this.on) { try { const r = JSON.parse(pend); this.morning(new Date(r.started_at), new Date(r.ended_at), r.summary, () => native('sleepClear')); } catch (e) { native('sleepClear'); } }
     },
     morning(started, ended, summary, done) {
-      openSheet('Good morning', `<p class="nx-lead">How tired do you feel?</p><p class="nx-small">0 is fresh, 10 is exhausted.</p><div class="nx-scale">${[...Array(11)].map((_, i) => `<button data-t="${i}">${i}</button>`).join('')}</div><button class="link" data-t="">Skip</button>`, el => el.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { closeSheet(); try { await act('neuro_sleep', { started_at: started.toISOString(), ended_at: ended.toISOString(), summary, tiredness: b.dataset.t === '' ? null : +b.dataset.t }); done && done(); say('Sleep Focus saved · see Vault'); } catch (e) { say(e.message); } }));
+      openSheet('Good morning', `<p class="nx-lead">How tired do you feel?</p><p class="nx-small">0 is fresh, 10 is exhausted.</p><div class="nx-scale">${[...Array(11)].map((_, i) => `<button data-t="${i}">${i}</button>`).join('')}</div><button class="link" data-t="">Skip</button>`, el => el.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { closeSheet(); try { const r = await act('neuro_sleep', { started_at: started.toISOString(), ended_at: ended.toISOString(), summary, tiredness: b.dataset.t === '' ? null : +b.dataset.t }); done && done(); this.summary({ started_at: started.toISOString(), ended_at: ended.toISOString(), summary: r.summary || summary, tiredness: b.dataset.t === '' ? null : +b.dataset.t }); loadSleepHome(); } catch (e) { say(e.message); } }));
+    },
+    // Morning summary / history view for one night.
+    async summary(s) {
+      const m = s.summary || {}, e = m.events || {}, tl = m.timeline || [], max = Math.max(1, ...tl.map(b => b.loud + b.snore + b.cough + b.talk + b.move));
+      const mine = (await clips.all()).filter(c => c.session && Math.abs(new Date(c.session) - new Date(s.started_at)) < 120e3);
+      const why = { reason: 'Counted on your phone from sound level, length and pitch. Types are best guesses; sound cannot show sleep stages, apnoea or who made a noise.', sources: [{ label: APPX ? 'Neuro app microphone service' : 'this phone\'s microphone (Sleep Focus)', at: s.ended_at }], confidence: 'low' };
+      openSheet('Your night', `<p class="nx-lead">${clk(s.started_at)} to ${clk(s.ended_at)} · ${Math.round((m.minutes || 0) / 6) / 10}h · ${m.quiet_pct}% quiet</p>
+        <div class="nx-wrow"><p class="nx-small tx">${s.tiredness != null ? 'Tiredness ' + s.tiredness + '/10 · ' : ''}${m.snore_like_min || 0} snore-like minutes${m.interrupted ? ' · interrupted (screen locked or app left)' : ''}</p>${whyBtn(why, 'Your night', 'sleep')}</div>
+        ${m.events ? `<div class="nx-rvf">${Object.keys(KINDN).map(k => `<div><b>${e[k] || 0}</b><span>${KINDN[k]}</span></div>`).join('')}</div>` : `<p class="nx-small">${m.loud_events || 0} loud sounds.</p>`}
+        ${tl.length ? `<p class="nx-k">Through the night</p><div class="nx-sltl" aria-label="Sounds per 15 minutes">${tl.map(b => { const n = b.loud + b.snore + b.cough + b.talk + b.move; return `<i style="height:${Math.max(4, Math.round(n / max * 48))}px" title="${clk(b.at)}: ${n}"></i>`; }).join('')}</div><p class="nx-small">${clk(tl[0].at)} → ${clk(tl[tl.length - 1].at)}, sounds per 15 minutes</p>` : ''}
+        ${(m.loudest || []).length ? `<p class="nx-k">Loudest moments</p><ul class="nx-ledger">${m.loudest.map(x => `<li><strong>${clk(x.at)} · ${esc(KINDN[x.kind] || x.kind)}</strong><small>${x.db} dB above the room</small></li>`).join('')}</ul>` : ''}
+        ${mine.length ? `<p class="nx-k">Clips on this phone</p>${mine.map(c => `<div class="nx-wrow"><audio class="tx" controls preload="none" src="${URL.createObjectURL(c.blob)}"></audio><button class="ghost sm" data-cd="${esc(c.id)}">Delete</button></div><small class="nx-small">${clk(c.at)} · ${esc(KINDN[c.kind] || c.kind)}</small>`).join('')}` : ''}
+        <p class="nx-small">Not a medical assessment. Ask Freya "how did I sleep?" for a read on it.</p>
+        ${s.id ? `<button class="ghost danger nx-wide" id="nx-sl-del">Delete this night</button>` : ''}`, el => {
+        el.querySelectorAll('[data-cd]').forEach(b => b.onclick = async () => { await clips.del(b.dataset.cd); b.closest('.nx-wrow').remove(); say('Clip deleted'); });
+        const d = el.querySelector('#nx-sl-del'); if (d) d.onclick = async () => { await act('neuro_sleep_delete', { id: s.id }).catch(() => {}); for (const c of mine) await clips.del(c.id); closeSheet(); say('Night deleted'); loadSleep(); loadSleepHome(); };
+      });
     },
     async stop(auto) {
-      if (!this.on) return; this.on = false; clearInterval(this.timer);
+      if (!this.on) return; this.on = false; clearInterval(this.timer); this.hideFs();
       if (this.nativeOn) {
         this.nativeOn = false; $('nx-listen').hidden = true;
         let r = {}; try { r = JSON.parse(native('sleepStop') || '{}'); } catch (e) {}
         if (!r.saved) { say('Sleep Focus stopped (under 10 minutes, nothing saved).'); return; }
         return this.morning(new Date(r.started_at), new Date(r.ended_at), r.summary, () => native('sleepClear'));
       }
+      if (this.seg) this.endSeg(Math.max([...this.hist].sort((a, b) => a - b)[Math.floor(this.hist.length * 0.2)] || 1e-4, 1e-4), Date.now());
       try { this.stream.getTracks().forEach(t => t.stop()); this.ctx.close(); } catch (e) {}
       try { this.lock && this.lock.release(); } catch (e) {}
       $('nx-listen').hidden = true;
       const ended = new Date(), minutes = (ended - this.started) / 6e4;
-      const summary = { loud_events: this.loud, snore_like_min: this.snoreMin, quiet_pct: this.samples ? Math.round(this.quiet / this.samples * 100) : 0, interrupted: this.interrupted || !!auto };
-      if (minutes < 10) { say('Sleep Focus stopped (under 10 minutes, nothing saved).'); return; }
+      const summary = { loud_events: this.ev.loud, snore_like_min: this.snoreMin, quiet_pct: this.samples ? Math.round(this.quiet / this.samples * 100) : 0, interrupted: this.interrupted || !!auto,
+        events: this.ev, timeline: Object.values(this.buckets).sort((a, b) => a.at < b.at ? -1 : 1), loudest: this.top, clips_on_device: this.clipN };
+      if (minutes < (window.__sleepMinMin != null ? window.__sleepMinMin : 10)) { say('Sleep Focus stopped (under 10 minutes, nothing saved).'); return; }
       this.morning(this.started, ended, summary);
     }
   };
   $('nx-listen-stop').onclick = () => sleep.stop();
   document.addEventListener('visibilitychange', () => { if (document.hidden && sleep.on && !sleep.nativeOn) sleep.interrupted = true; if (!document.hidden) sleep.resumeNative(); });
+  window.freyaSleep = sleep;
 
   // ---------------- sheet ----------------
   function openSheet(title, html, bind) {
