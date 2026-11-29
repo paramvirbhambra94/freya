@@ -383,7 +383,7 @@ module.exports = withUser(async (req, res) => {
   if (!(await requireAuth(req, res))) return;
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return res.status(500).json({ error: 'Server key not configured' });
+  if (!key && require('./_ai').provider() !== 'openai') return res.status(500).json({ error: 'Server key not configured' });
   // Cost guard: daily voice allowance for invited accounts (the owner is unlimited).
   const gate = await require('./_voice').gate().catch(() => ({ ok: isOwner(), error: 'Voice is unavailable right now. Try again in a minute.' }));
   if (!gate.ok) return res.status(429).json({ error: gate.error, voice_cap: true });
@@ -419,6 +419,18 @@ module.exports = withUser(async (req, res) => {
   }
   const decls = (ctx.special ? (ctx.special.tools || []) : ctx.memory ? [TOOL_SAVE_MEMORY].concat(LIFE_TOOLS, ctx.mode === 'onboarding' ? [TOOL_SAVE_ANSWER, TOOL_FINISH] : []) : []).filter(t => toolAllowed(t.name, ctx)).map(t => isOwner() ? t : WHO.personalizeAll(t));
   const now = Date.now();
+  const instructions = ctx.special ? (isOwner() ? ctx.special.text : WHO.genderNote() + '\n\n' + WHO.personalize(ctx.special.text)) : persona(ctx);
+  const tools = WHO.neutralAll(decls);
+  const AI = require('./_ai');
+  if (AI.provider() === 'openai') {
+    // OpenAI Realtime: same persona, tools and voice cap; key stays here, the app gets a 10-minute client secret.
+    try {
+      const o = await AI.realtimeSecret({ instructions, tools });
+      if (side) await side;
+      return res.status(200).json({ provider: 'openai', token: o.token, model: o.model, voice: o.voice, mode: ctx.special ? ctx.special.mode : ctx.mode, brief: !!ctx.brief && ctx.mode !== 'onboarding', debrief: ctx.mode !== 'onboarding' && ctx.debrief ? ctx.debrief.summary : null, memory: !!ctx.memory, last: ctx.convo && ctx.convo.lastSession ? { sid: ctx.convo.lastSession, at: ctx.convo.lastAt } : null });
+    } catch (e) { console.warn('openai realtime failed, Gemini fallback:', e.message); }
+  }
+  if (!key) return res.status(500).json({ error: 'Voice is not configured' });
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
       method: 'POST',
@@ -434,8 +446,8 @@ module.exports = withUser(async (req, res) => {
             mediaResolution: 'MEDIA_RESOLUTION_LOW', // camera frames: low token cost
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } }
           },
-          systemInstruction: { parts: [{ text: ctx.special ? (isOwner() ? ctx.special.text : WHO.genderNote() + '\n\n' + WHO.personalize(ctx.special.text)) : persona(ctx) }] },
-          tools: decls.length ? [{ functionDeclarations: WHO.neutralAll(decls) }] : undefined, // other accounts: gender-neutral, their name
+          systemInstruction: { parts: [{ text: instructions }] },
+          tools: decls.length ? [{ functionDeclarations: tools }] : undefined, // other accounts: gender-neutral, their name
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           contextWindowCompression: { slidingWindow: {} },

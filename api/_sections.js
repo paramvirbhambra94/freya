@@ -92,10 +92,13 @@ const DEFAULTS = {
 
 // ---------------- Gemini helpers ----------------
 async function gen(parts, schema, { models = ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout = 25000, temperature = 0.6 } = {}) {
-  const key = process.env.GEMINI_API_KEY; if (!key) throw new Error('no_gemini_key');
+  const key = process.env.GEMINI_API_KEY;
   parts = WHO.personalizeAll(parts); // other accounts: none of the owner's name/work/masjid in their prompts
   if (WHO.genderNote()) parts = [{ text: WHO.genderNote() }, ...parts]; // ...and no assumed gender
+  const AI = require('./_ai');
+  if (AI.provider() === 'openai') { try { return await AI.respond(parts, schema, { timeout }); } catch (e) { if (e.message === 'ai_daily_cap') throw e; console.warn('openai failed, Gemini fallback:', e.message); } }
   const body = JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature, ...(schema ? { responseMimeType: 'application/json', responseSchema: schema } : {}) } });
+  if (!key) throw new Error('no_gemini_key');
   let last = 'gemini_failed';
   for (const m of models.flatMap(x => [x, x + '#retry'])) {
     if (m.endsWith('#retry') && !/gemini_(429|500|503)/.test(last)) continue; // one quick retry when Gemini is briefly overloaded
