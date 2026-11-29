@@ -7,8 +7,9 @@ const { isOwner, current, getProfile, setProfile } = require('./_db');
 const OPENAI = 'https://api.openai.com/v1';
 const M = {
   realtime: () => process.env.OPENAI_REALTIME_MODEL || 'gpt-realtime-2.1',   // per OpenAI Realtime docs (Nov 2026)
-  text: () => process.env.OPENAI_TEXT_MODEL || 'gpt-5.6-terra',              // per OpenAI docs example; override in env
-  transcribe: () => process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-mini-transcribe',
+  text: () => process.env.OPENAI_TEXT_MODEL || 'gpt-6.2-sol',                // OpenAI models page (Nov 2026): go-to everyday/agent model
+  textFallback: ['gpt-6.1-sol', 'gpt-5.5'],                                   // tried in order if the key cannot use the first
+  transcribe: () => process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe',
   voice: () => process.env.OPENAI_VOICE || 'marin'
 };
 // OpenAI whenever its key is configured; AI_PROVIDER=gemini is the one-switch rollback.
@@ -55,17 +56,28 @@ async function respond(parts, schema, { timeout = 30000, maxTokens, reason } = {
   }).filter(Boolean);
   const body = { model: M.text(), input: [{ role: 'user', content }], max_output_tokens: (maxTokens || MAX_OUT()) * (reason === 'high' ? 3 : 1), store: false, reasoning: { effort: reason || process.env.AI_REASONING || 'low' },
     ...(schema ? { text: { format: { type: 'json_schema', name: 'freya_output', schema: toJsonSchema(schema), strict: false } } } : {}) };
-  const r = await fetch(OPENAI + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'content-type': 'application/json', 'OpenAI-Safety-Identifier': safetyId() }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
-  const j = await r.json().catch(() => ({}));
+  const models = [M.text(), ...M.textFallback.filter(m => m !== M.text())], t0 = Date.now();
+  let r, j = {};
+  for (let i = 0; i < models.length; i++) {
+    body.model = models[i];
+    r = await fetch(OPENAI + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'content-type': 'application/json', 'OpenAI-Safety-Identifier': safetyId() }, body: JSON.stringify(body), signal: AbortSignal.timeout(Math.max(5000, timeout - (Date.now() - t0))) });
+    j = await r.json().catch(() => ({}));
+    if (r.ok) break;
+    const err = j.error || {};
+    if (r.status === 400 && /reasoning/.test(err.param || err.message || '') && body.reasoning) { delete body.reasoning; i--; continue; } // model without reasoning effort
+    if (!(r.status === 404 || (r.status === 400 && /model/.test(err.param || err.code || '')) || r.status === 403)) break;       // only retry "can't use this model"
+  }
   if (!r.ok) throw new Error('openai_' + r.status);
   const t = typeof j.output_text === 'string' ? j.output_text : (j.output || []).filter(o => o.type === 'message').flatMap(o => o.content || []).filter(c => c.type === 'output_text').map(c => c.text).join('');
   return schema ? JSON.parse(t) : t.trim();
 }
 
 // Realtime: short-lived client secret for one live voice session (same persona + tools as Gemini).
+// How she sounds on OpenAI voices (Realtime models follow delivery direction in the instructions).
+const VOICE_STYLE = `\n\nVOICE DELIVERY: warm, low and unhurried, with a soft, confident, slightly playful American warmth; smile in the voice; relaxed pacing with natural pauses; never breathy-performative, never robotic or salesy. Short spoken sentences. If interrupted, stop and listen.`;
 async function realtimeSecret({ instructions, tools }) {
   const session = {
-    type: 'realtime', model: M.realtime(), instructions,
+    type: 'realtime', model: M.realtime(), instructions: instructions + VOICE_STYLE,
     max_output_tokens: +process.env.AI_REALTIME_MAX_TOKENS || 1500,
     audio: {
       input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: M.transcribe() }, turn_detection: { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: true } },
@@ -90,7 +102,7 @@ async function health() {
     const ids = (j.data || []).map(m => m.id);
     out.auth = r.ok ? 'ok' : 'http_' + r.status;
     out.available = { realtime: ids.includes(M.realtime()), text: ids.includes(M.text()), transcribe: ids.includes(M.transcribe()) };
-    out.candidates = { realtime: ids.filter(i => /realtime/.test(i) && !/preview|mini/.test(i)).sort().slice(-6), text: ids.filter(i => /^gpt-5[.\d]*(-mini)?$|^gpt-5[.\d]*-[a-z]+$/.test(i)).sort().slice(-10), transcribe: ids.filter(i => /transcribe/.test(i)).slice(-4) };
+    out.candidates = { realtime: ids.filter(i => /realtime/.test(i) && !/preview|mini/.test(i)).sort().slice(-6), text: ids.filter(i => /^gpt-[56][.\d]*(-[a-z]+)?$/.test(i)).sort().slice(-12), transcribe: ids.filter(i => /transcribe/.test(i)).slice(-4) };
   } catch (e) { out.auth = 'error:' + e.message; }
   try { // 2. Responses reasoning + tool calling
     const body = { model: M.text(), store: false, max_output_tokens: 400, tool_choice: 'required',
