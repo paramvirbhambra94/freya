@@ -118,7 +118,7 @@ async function daily() {
 
 // ---------------- Cross-domain briefing ----------------
 const WHY_RULE = {
-  deen: 'Your next prayer from your masjid timetable (or calculated times), and how many prayers Freya verified today.',
+  deen: 'Your next prayer from your masjid timetable (or calculated times), and how many prayers recorded with evidence today.',
   work: 'Busy events left on your calendar today.',
   finance: 'Bills due in the next 3 days and this month\'s spending against your usual pace, from your bank feed.',
   physical: 'Yesterday\'s activity and your latest Sleep Focus session.',
@@ -140,7 +140,7 @@ async function briefing() {
   } catch (e) {}
   if (isl && s.schedule && s.schedule.next) {
     const n = s.schedule.next, done = s.habits.filter(h => h.kind === 'prayer' && DONE.includes(h.today)).length;
-    add('deen', `Next: ${n.prayer[0].toUpperCase() + n.prayer.slice(1)} ${n.iqamah ? 'jama\'ah ' + n.iqamah : n.adhan} (${n.day}).`, `${done}/5 prayers verified today · ${s.schedule.mosque || 'calculated times'}`);
+    add('deen', `Next: ${n.prayer[0].toUpperCase() + n.prayer.slice(1)} ${n.iqamah ? 'jama\'ah ' + n.iqamah : n.adhan} (${n.day}).`, `${done}/5 prayers recorded with evidence today · ${s.schedule.mosque || 'calculated times'}`);
   }
   const startOfDay = new Date(date + 'T00:00:00Z'), now = new Date();
   const evs = await db(`calendar_events?select=summary,start_at,end_at,all_day&busy=eq.true&start_at=gte.${new Date(startOfDay - 36e5).toISOString()}&start_at=lt.${new Date(+startOfDay + 30 * 36e5).toISOString()}&order=start_at.asc&limit=20`).catch(() => []);
@@ -166,6 +166,14 @@ async function briefing() {
     const h = r1((new Date(sl[0].ended_at) - new Date(sl[0].started_at)) / 36e5), sm = sl[0].summary || {};
     add('physical', `Sleep Focus session: ${h}h recorded${sm.loud_events != null ? `, ${sm.loud_events} loud sound events` : ''}.`, 'Sleep Focus (session length, not proven sleep)');
     if (h < 6 && upcoming.length >= 2) links.push({ text: 'Short night before a busy day: take the hardest task first, keep caffeine before 2pm.', evidence: `${h}h session · ${upcoming.length} commitments` });
+    if ((sm.snore_like_min || 0) >= 30 || sm.interrupted) links.push({ text: `A noisy or broken night (${sm.snore_like_min || 0} snore-like min${sm.interrupted ? ', interrupted' : ''}). If today feels heavy, protect one quiet block rather than adding more. Sound alone cannot say why.`, evidence: 'Sleep Focus · Commitments' });
+  }
+  // Goal drift: a Futures route you chose whose steps are overdue (route -> commitments link), or a check-in that's due.
+  const tracked = await db(`neuro_futures?select=id,question,chosen,next_checkin&status=eq.tracking&order=created_at.desc&limit=5`).catch(() => []);
+  for (const f of tracked) {
+    const late = await db(`neuro_commitments?select=id&source_ref=eq.future:${f.id}&status=eq.open&due_at=lt.${nowIso}`).catch(() => []);
+    if (late.length) add('commit', `${late.length} step${late.length > 1 ? 's' : ''} behind on your chosen route "${String(f.chosen || '').slice(0, 60)}".`, 'Futures · Commitments', 'watch');
+    else if (f.next_checkin && f.next_checkin <= date) add('commit', `Check-in due on "${String(f.question || '').slice(0, 60)}": how is the route going?`, 'Futures', 'watch');
   }
   const habits = s.habits.filter(h => h.kind !== 'prayer');
   const at = habits.filter(h => !h.today && h.streak >= 3);
@@ -174,7 +182,7 @@ async function briefing() {
   if (pend.length) add('assistant', `${pend.length} action${pend.length > 1 ? 's' : ''} waiting for your approval.`, 'action ledger', 'watch');
   if (money && money.balances && money.this_month && money.this_month.usual_spend_to_date && money.this_month.spent > money.this_month.usual_spend_to_date * 1.2 && y && y.late_min >= 45)
     links.push({ text: 'Spending running hot and late nights: tired evenings are when impulse spends happen. Set a no-spend evening.', evidence: 'finance pace + phone late minutes' });
-  links.forEach(l => { l.why = l.why || { reason: 'Freya connected two of your own signals. This is a suggestion, not a fact.', sources: String(l.evidence).split(/ · | \+ /).map(label => ({ label, at: nowIso })), confidence: 'medium' }; });
+  links.forEach(l => { l.why = l.why || { reason: 'Inferred link: Freya connected two of your own observed signals. A suggestion, not a proven cause.', sources: String(l.evidence).split(/ · | \+ /).map(label => ({ label, at: nowIso })), confidence: 'medium' }; });
   return { date, private: false, mode, items, links, sources: { calendar: s.google.connected, bank: !!(money && money.balances), phone: ph.length > 0, sleep: sl.length > 0 } };
 }
 

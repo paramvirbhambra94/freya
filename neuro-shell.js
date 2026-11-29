@@ -89,7 +89,7 @@
     ['emergency', 'Emergency', 'Your emergency contacts and support, fast.']
   ];
   function renderModeBar() {
-    const m = prefs.mode || { mode: 'available' }, cur = MODES.find(x => x[0] === m.mode) || MODES[0];
+    const m0 = prefs.mode || { mode: 'available' }, m = (window.freyaSalah && freyaSalah.on() && m0.mode === 'available') ? { mode: 'salah', until: null } : m0, cur = MODES.find(x => x[0] === m.mode) || MODES[0];
     body.dataset.mode = m.mode; native('setNeuroMode', m.mode);
     $('nx-modebar').innerHTML = `<button id="nx-mode" class="nx-mode ${esc(m.mode)}" aria-haspopup="dialog"><i></i>${esc(cur[1])}${m.until ? ' · until ' + new Date(m.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''}</button>`;
     $('nx-mode').onclick = modeSheet;
@@ -116,7 +116,7 @@
   function renderHome() {
     root.innerHTML = card('nx-approvals', 'Waiting for you') + (isOwner() ? '' : '<section class="nx-card nx-start" id="nx-start" hidden></section>') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') + card('nx-commit', 'Commitments', '<span class="nx-tag" id="nx-cmtag">Freya keeps track</span>') +
       `<section class="nx-card nx-slcard" id="nx-slhome"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2><span class="nx-tag">On this phone</span></div><p class="nx-small" id="nx-slh-t">Freya listens while you sleep and shows you the patterns in the morning.</p><div class="nx-row2"><button id="nx-slh-go">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button><button class="ghost" id="nx-slh-last" hidden>Last night</button></div></section>` +
-      `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the one that wins, and why.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
+      `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the strongest route on the evidence, and how sure it can be.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
       card('nx-prio', 'Priorities today');
     $('nx-approvals').hidden = true;
     $('nx-slh-go').onclick = () => sleep.open(); loadSleepHome(); loadApprovals(); loadBrief(); loadCommitments(); loadPriorities(); if (!isOwner()) loadStart(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
@@ -227,7 +227,7 @@
     ['mind', prefs.islamicMode ? '☾' : '◈', prefs.islamicMode ? 'Mind & Deen' : 'Mind', prefs.islamicMode ? 'Salah · wisdom · wellbeing' : 'Wellbeing · sleep · habits'],
     ['connect', '◎', 'Connect', 'Communication coach'],
     ['work', '▤', 'Work', 'Today · decisions · focus'],
-    ['vault', '◇', 'Vault', 'Improvement or downfall?']
+    ['vault', '◇', 'Vault', 'Your trajectory']
   ];
   function renderLife() {
     root.innerHTML = `<section class="nx-spaces">${SPACES().map(s => `<button data-space="${s[0]}"><i>${s[1]}</i><strong>${esc(s[2])}</strong><small>${esc(s[3])}</small></button>`).join('')}</section>`;
@@ -473,7 +473,7 @@
 
   // ---------------- vault ----------------
   function renderVault() {
-    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Improvement or downfall?') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Vault records: documents and receipts</button>`;
+    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Vault records: documents and receipts</button>`;
     $('nx-vaultsec').onclick = () => openSec('vault');
     loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
   }

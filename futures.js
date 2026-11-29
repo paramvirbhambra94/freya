@@ -105,7 +105,7 @@
     el.innerHTML = `${due.length ? `<button class="fx-due" id="fx-due"><b>${due.length}</b><span>${due.length === 1 ? 'future is' : 'futures are'} due a check-in<small>${esc(due[0].question)}</small></span><i aria-hidden="true">›</i></button>` : ''}
       <section class="fx-ask">
         <h2>What decision are you facing?</h2>
-        <p class="fx-sub">Say it out loud. Freya maps your possible futures and shows you the one that wins.</p>
+        <p class="fx-sub">Say it out loud. Freya maps your possible futures and shows you the strongest route on the evidence.</p>
         <button id="fx-talk" class="fx-primary"><i aria-hidden="true"></i>Talk it through with Freya</button>
         <form id="fx-form" class="fx-type"><label for="fx-q" class="fx-or"><span>or type it</span></label>
           <textarea id="fx-q" rows="2" maxlength="600" placeholder="e.g. Should I go full-time on my business by summer?">${esc(S.q)}</textarea>

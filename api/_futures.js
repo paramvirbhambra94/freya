@@ -104,7 +104,7 @@ const ANALYSIS = OBJ({
     claims: ARR(CLAIM, '3-5 claims behind this route')
   }), '3-5 strongest routes, genuinely different, including doing nothing if it is a real contender'),
   defaults: OBJ({ hours_per_week: N('hours/week he can realistically give now'), savings_per_month: N('£/month he can realistically put aside now (0 if unknown)'), timeline_months: N('timeline he is thinking in, months'), risk_appetite: N('0-100 from what he said; 50 if unknown') }),
-  verdict: OBJ({ route: S('the route that wins, exact name'), why: S('why, 2-3 sentences citing his evidence'), steps: ARR(S('first concrete step'), 'exactly 3, in order'), would_change: S('what would make another route win'), confidence: EN(['low', 'medium', 'high']) }),
+  verdict: OBJ({ route: S('the strongest route on the available evidence, exact name (never call it guaranteed)'), why: S('why, 2-3 sentences citing his evidence'), steps: ARR(S('first concrete step'), 'exactly 3, in order'), would_change: S('what would make another route win'), confidence: EN(['low', 'medium', 'high']) }),
   missing: ARR(S('data that would sharpen this but is not available'), '0-4'),
   narration: OBJ({ scan: S('spoken: what you scanned, 2 sentences'), narrowing: S('spoken: why these routes survived, 2 sentences'), comparison: S('spoken: how they compare, 2 sentences'), evidence: S('spoken: what is fact vs assumption, 2 sentences'), levers: S('spoken: which lever matters most, 1-2 sentences'), verdict: S('spoken verdict, 2-3 sentences') })
 });
@@ -157,7 +157,7 @@ async function analyse(b) {
   const g = await gather();
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
   const raw = await gen([{ text: `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
-RULES: A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
+RULES: Never present a simulated outcome as a prediction or guarantee; say "on the evidence" and give ranges, not false precision. If his expectations look unrealistic against his data, say so plainly. In "missing", name the information that would most change the answer, and in the verdict "why" name the 1-2 variables the outcome is most sensitive to. A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
 DECISION: ${question}
 HIS DATA (numbered facts):
 ${g.facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
@@ -197,7 +197,15 @@ async function save(b) {
   const pred = predicted(row.result, levers, route);
   const next = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   await db(`neuro_futures?id=eq.${b.id}`, { method: 'PATCH', body: { saved: true, levers, chosen: route, status: 'tracking', next_checkin: next, prediction: pred } });
-  return { ok: true, saved: true, chosen: route, next_checkin: next, prediction: pred };
+  // Route -> execution: the verdict's first steps become tracked commitments (nudges + "did you do it?"), due over
+  // the next three weeks, linked back to this future; the weekly check-in is already scheduled above.
+  const steps = (route === (row.result.verdict && row.result.verdict.route) ? (row.result.verdict.steps || []) : []).slice(0, 3);
+  const whens = ['in 3 days', 'next week', 'in 2 weeks'], made = [];
+  for (const [i, st] of steps.entries()) {
+    const r = await require('./_commit').add({ what: clip(String(st), 200), when: whens[i], source: 'manual', source_ref: 'future:' + b.id, quote: `Futures: ${route}` }).catch(() => null);
+    if (r && r.ok) made.push(r.confirm || st);
+  }
+  return { ok: true, saved: true, chosen: route, next_checkin: next, prediction: pred, commitments: made };
 }
 const CK = ['ahead', 'on_track', 'behind', 'off_track', 'abandoned', 'achieved'];
 async function checkin(b) {

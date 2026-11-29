@@ -74,7 +74,7 @@ async function build({ date } = {}) {
   }
   if (isl && pr.length) {
     const ids = pr.map(h => h.id), v = logs.filter(l => ids.includes(l.habit_id) && DONE.includes(l.status) && l.evidence);
-    sections.push({ key: 'prayers', title: 'Salah', facts: [{ label: 'Prayers verified', value: `${v.length} of ${pr.length * days}` }], why: { reason: 'Only prayers Freya verified (Pray with Freya camera or a masjid photo) are counted.', sources: [src('Salah tracker, verified logs', now)], confidence: 'high' } });
+    sections.push({ key: 'prayers', title: 'Salah', facts: [{ label: 'Prayers recorded with evidence', value: `${v.length} of ${pr.length * days}` }], why: { reason: 'Only prayers Freya verified (Pray with Freya camera or a masjid photo) are counted.', sources: [src('Salah tracker, verified logs', now)], confidence: 'high' } });
   }
   // 5) Decisions weighed in Futures
   const fut = await db(`neuro_futures?select=id,question,chosen&created_at=gte.${t0}&created_at=lt.${t1}`).catch(() => []);
