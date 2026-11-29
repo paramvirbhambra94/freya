@@ -1230,3 +1230,9 @@ body[data-fx=home] .fx-title{margin-top:-18px!important}
 .fx-slide .fx-win>.fx-k{display:none}
 .fx-stat .fx-qual{margin:0 0 0 2px;vertical-align:1px}
 .fx-ask.fx-lead-by{margin-top:0;padding-top:0}
+/* v31: the visible way through while Freya gathers */
+.fx-gather .fx-ready{width:100%;max-width:360px;margin-top:22px;min-height:54px;border-radius:27px}
+.fx-gather .fx-ready:disabled{opacity:.7}
+.fx-gather #fx-cvoice.ghost{width:100%;max-width:360px;margin-top:10px;min-height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center;gap:8px}
+.fx-gather #fx-cvoice.ghost i{display:none}
+.fx-gather .fx-stall{margin-top:16px;color:#d9b77a}

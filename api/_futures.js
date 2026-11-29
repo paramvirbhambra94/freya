@@ -3,7 +3,7 @@
 // narrows to the strongest 3-5, and runs a seeded Monte Carlo on each (futures-model.js, same maths as the live sliders).
 // Honesty rules enforced here, not just asked for: a "fact" must cite a real fact id from his data or it is downgraded
 // to an assumption; missing data is stated; every "futures simulated" number is a count of runs actually done.
-const { db, clip, isOwner, london } = require('./_db');
+const { db, clip, isOwner, london, setProfile } = require('./_db');
 const FM = require('../futures-model');
 let gen = (...a) => require('./_sections').gen(...a);
 const _setGen = g => { gen = g; };
@@ -212,21 +212,46 @@ DECISION: ${question}
 HIS DATA (numbered facts):
 ${facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
 NOT AVAILABLE: ${missing.join('; ') || 'nothing notable'}`;
+const BRIEF = '\nBRIEF MODE (the full run did not finish): keep it compact. Exactly 3 routes, 2 claims each, 4-6 scanned items, short narration lines.';
+// Last resort when the engine is unreachable: three honest, qualitative routes built only from his own words. No numbers.
+function quickRead(question, answers, facts) {
+  const heard = answers.map(a => a.a).filter(Boolean).slice(0, 3), own = facts.filter(f => f.source !== 'general').slice(0, 3).map(f => f.id);
+  const said = heard.length ? ` You told me: ${heard.map(h => '"' + clip(h, 90) + '"').join('; ')}.` : '';
+  const claim = (text, kind) => ({ text, kind, confidence: 'low', would_change: 'More of your own numbers on time and money', sources: kind === 'fact' ? own.slice(0, 1) : [] });
+  const R = (name, summary, risk, reward, time_label, likely, upside, downside, say) => ({ name, summary, risk, reward, time_label, months_to_result: 6, demands: ['Time each week', 'A clear first step'], likely, upside, downside, say, claims: [claim(own.length ? 'This uses what your data and answers already show.' : 'This rests on what you told me.', own.length ? 'fact' : 'assumption'), claim(summary, 'assumption')] });
+  const routes = [
+    R('Steady build', 'Take it slowly: set the groundwork first and commit once the basics are in place.', 25, 50, '9-18 months', 'Slower, but the least stress and the fewest surprises.', 'You arrive ready, with room to spare.', 'It can drift if you never set a date.', 'The steady route puts the groundwork first. Slower, but calm, and the fewest surprises.' + said),
+    R('Balanced plan', 'Set a target date with checkpoints, and adjust at each one.', 45, 70, '6-12 months', 'Real progress with room to adjust as things change.', 'You hit the date with the essentials covered.', 'A slip at one checkpoint pushes the rest back.', 'The balanced route sets a date with checkpoints, so you move with purpose and still have room to adjust.'),
+    R('Fast track', 'Commit now and move quickly, accepting more pressure along the way.', 70, 85, '3-6 months', 'Fastest, but it asks the most of you right now.', 'You get there soonest.', 'Pressure on money and time, with little slack.', 'The fast route commits now. Quickest, but it asks the most of you and leaves little slack.')
+  ];
+  return { framing: question, metric: { label: 'How ready you are', unit: 'pts' }, scanned: routes.map(r => ({ name: r.name, kept: true, reason: 'A genuinely different pace' })).concat([{ name: 'Do nothing for now', kept: false, reason: 'You said you want this, so standing still is not a real option' }]), routes, defaults: {},
+    verdict: { route: 'Balanced plan', why: 'On what you have told me so far, a date with checkpoints gives you momentum without betting everything at once.' + said, steps: ['Pick a target date you would be happy with', 'Write down the three things that must be in place before it', 'Check in with Freya each month and adjust'], would_change: 'Firm numbers on your time and money could favour the steady or the fast route.', confidence: 'low' },
+    missing: ['A fuller engine run with your numbers'], reality_check: '', narration: { scan: 'I looked at the main ways this could go, by pace.', narrowing: 'Three paces survived: steady, balanced and fast.', comparison: 'Steady is safest, fast is quickest, balanced sits between.', evidence: 'This is a quick read from what you told me, so it is qualitative.', levers: 'Your time and money each month matter most.', verdict: 'On what you have told me, the balanced plan is the strongest start.' } };
+}
+async function engine(question, g, answers) {
+  const t0 = Date.now(), errs = [];
+  const run = (extra, o) => gen([{ text: analysisPrompt(question, g.facts, g.missing) + extra }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], temperature: 0.4, ...o })
+    .then(raw => { const v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); if (!v.routes.length) throw new Error('no_routes'); return v; })
+    .catch(e => { errs.push(String(e.message || e).slice(0, 120)); return null; });
+  let v = await run('', { timeout: 50000, reason: 'low', maxTokens: 16000 }), quick = false;
+  if (!v && Date.now() - t0 < 100000) v = await run(BRIEF, { timeout: 30000, reason: 'low', maxTokens: 8000 });
+  if (!v) { quick = true; v = validate(quickRead(question, answers, g.facts), g.facts); }
+  return { v, quick, errs, ms: Date.now() - t0 };
+}
 async function analyse(b) {
   const question = clip(String(b.question || ''), 600).trim();
   if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
   const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 4).map(a => ({ q: clip(a && a.q, 200), a: clip(a && a.a, 400) })).filter(a => a.a.trim());
   const g = await gather();
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
-  const ask = () => gen([{ text: analysisPrompt(question, g.facts, g.missing) }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4, reason: 'medium' });
-  // Robust: retry once on a failed, empty or malformed answer; then fall back to the conversation (never a broken screen).
-  let v = null;
-  for (let i = 0; i < 2 && !(v && v.routes.length); i++) { const raw = await ask().catch(() => null); try { v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); } catch (e) { v = null; } }
-  if (!v || !v.routes.length) return { ok: false, need_more: true, say: "I couldn't map that one cleanly yet. Tell me a little more: where you are with it now, and what you'd count as a win.", questions: [{ q: 'Where are you with this right now?' }, { q: 'What would you count as a win, and by when?' }] };
+  // The engine NEVER sends him back to questions (that was the loop): full analysis, then a brief one, then a quick read
+  // built only from what he and his data said. Every path ends in a presentation.
+  const { v, quick, errs } = await engine(question, g, answers);
+  if (errs.length) { console.warn('futures engine:', errs.join(' | ')); setProfile('futures_last_error', JSON.stringify({ at: new Date().toISOString(), errs, quick })).catch(() => {}); }
   // Enough of HIS evidence for numbers? Facts from his own data (not general knowledge) plus his answers.
   const own = g.facts.filter(f => f.source !== 'general').length;
   const numeric = answers.filter(a => /\d/.test(a.a)).length;
-  const qualitative = own + numeric < 3;
+  const qualitative = quick || own + numeric < 3;
   const levers = FM.normLevers(b.levers, v.defaults);
   const sim = FM.simulate(v.routes, levers, { runs: RUNS, defaults: v.defaults, seed: FM.hash(question) });
   const bank = bankChecks(g.money, v.routes, levers.timeline_months);
@@ -235,11 +260,11 @@ async function analyse(b) {
   const key_variables = qualitative ? [] : sensitivity(v.routes.find(x => x.name === v.verdict.route), levers, v.defaults, question);
   if (qualitative) v.routes.forEach(x => { x.p_basis = ''; x.claims = x.claims.filter(c => !/\d+(\.\d+)?\s*%/.test(c.text) || c.kind === 'fact'); });
   const result = {
-    key_variables, qualitative, evidence_level: qualitative ? 'early' : own + numeric < 7 ? 'solid' : 'deep',
+    key_variables, qualitative, quick, evidence_level: qualitative ? 'early' : own + numeric < 7 ? 'solid' : 'deep',
     v: 2, question, ...v, answers, facts: g.facts.filter(f => usedIds(v).has(f.id)), facts_considered: g.facts.length, sources_used: Object.keys(g.used).map(k => SOURCES[k] || k), missing: [...new Set(v.missing.concat(g.missing))].slice(0, 6),
     sim: { runs_total: sim.runs_total, runs_per_route: sim.runs_per_route, winner: sim.winner, levers: sim.levers }, bank_runs: bank.runs,
     simulated_futures: qualitative ? 0 : sim.runs_total + bank.runs, scanned_count: v.scanned.length, model_agrees: sim.winner === v.verdict.route,
-    disclaimer: qualitative ? 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' : 'Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.'
+    disclaimer: quick ? 'Quick read built from what you told me and your data: the full engine did not answer in time, so no chances or figures are shown. Ask again later for the full simulation.' : qualitative ? 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' : 'Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.'
   };
   const row = await db('neuro_futures', { method: 'POST', prefer: 'return=representation', body: { question, result, levers } }).catch(() => null);
   return { ok: true, id: row && row[0] && row[0].id, created_at: row && row[0] && row[0].created_at, ...result };
@@ -319,15 +344,10 @@ async function dueSummary() {
 // Real-model probe (public health check, throttled): runs the exact analysis prompt + schema on a synthetic case
 // (no user data, nothing saved) and reports what happened, so a failing engine is visible.
 async function probe() {
-  const facts = ['Salary £28,300 a year, full time since Sep 2025', 'Can save £1,000 a month from December', 'Runs a small business on the side', 'Wants the wedding around Aug 2027; date is flexible', 'Partner lives abroad; visa needed later', 'No savings started yet'].map((t, i) => ({ id: 'F' + (i + 1), source: 'answers', text: t }));
-  const text = analysisPrompt('Plan to marry my partner abroad around August 2027 while working full time', facts, ['bank data']);
-  const AI = require('./_ai'), out = { provider: AI.provider() };
-  let t = Date.now();
-  try { const r = await AI.respond([{ text }], ANALYSIS, { timeout: 45000, reason: 'medium' }); const v = validate(r, facts); out.openai = { ok: v.routes.length > 0, routes: v.routes.length, ms: Date.now() - t }; }
-  catch (e) { out.openai = { ok: false, error: String(e.message || e).slice(0, 200), ms: Date.now() - t }; }
-  t = Date.now();
-  try { const r = await gen([{ text }], ANALYSIS, { timeout: 45000, temperature: 0.4, reason: 'medium' }); const v = validate(r, facts); out.app_path = { ok: v.routes.length > 0, routes: v.routes.length, ms: Date.now() - t }; }
-  catch (e) { out.app_path = { ok: false, error: String(e.message || e).slice(0, 200), ms: Date.now() - t }; }
-  return out;
+  const g = await gather(); const facts0 = g.facts.length;
+  const answers = [{ q: 'Where are you with this right now?', a: 'It is just an idea, nothing started yet' }, { q: 'How much can you put aside?', a: 'About 1,000 a month from December' }];
+  answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: `${a.q} → ${a.a}` }));
+  const r = await engine('Plan to marry my partner abroad around August 2027 while working full time', g, answers);
+  return { provider: require('./_ai').provider(), facts: facts0, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
 }
-module.exports = { probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
+module.exports = { quickRead, probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };

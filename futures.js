@@ -25,7 +25,22 @@
   }
 
   // ---------------- state ----------------
-  const S = { stage: 'home', q: '', clar: null, answers: [], res: null, levers: null, sim: null, prevSim: null, slide: 0, slides: [], voice: false, list: null, counted: 0, root: null, entered: false, busy: false };
+  const S = { stage: 'home', q: '', clar: null, answers: [], asked: [], fails: 0, res: null, levers: null, sim: null, prevSim: null, slide: 0, slides: [], voice: false, list: null, counted: 0, root: null, entered: false, busy: false };
+  // Gathering memory for the current decision: what was asked and answered, so nothing is asked twice and it stops at 3.
+  const MAXQ = 3;
+  const qnorm = q => String(q || '').toLowerCase().replace(/[^a-z0-9£ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const sameQ = (a, b) => { a = qnorm(a); b = qnorm(b); if (!a || !b) return false; if (a === b || a.includes(b) || b.includes(a)) return true;
+    const A = new Set(a.split(' ').filter(w => w.length > 3)), B = b.split(' ').filter(w => w.length > 3); if (!A.size || !B.length) return false;
+    return B.filter(w => A.has(w)).length / Math.max(A.size, B.length) >= 0.6; };
+  const wasAsked = q => S.asked.some(x => sameQ(x, q)) || S.answers.some(x => sameQ(x.q, q));
+  function newDecision(q) { if (qnorm(q) !== qnorm(S.q) && !['clarify', 'building'].includes(S.stage) && !sameQ(q, S.q)) { S.asked = []; S.answers = []; S.fails = 0; } S.q = q; }
+  function mergeAnswers(list) {
+    for (const a of (Array.isArray(list) ? list : [])) { if (!a || !String(a.a || '').trim()) continue; const q = String(a.q || '').slice(0, 200), i = S.answers.findIndex(x => sameQ(x.q, q));
+      if (i >= 0) S.answers[i] = { q, a: String(a.a).slice(0, 400) }; else S.answers.push({ q, a: String(a.a).slice(0, 400) }); if (!wasAsked(q)) S.asked.push(q); }
+    S.answers = S.answers.slice(-6);
+  }
+  const freshQs = qs => { const out = []; for (const x of (qs || [])) { const q = typeof x === 'string' ? x : x && x.q; if (q && !wasAsked(q) && !out.some(o => sameQ(o.q, q))) out.push(typeof x === 'string' ? { q } : x); }
+    return out.slice(0, Math.max(0, MAXQ - S.asked.length)); };
   const voiceLive = () => !!(window.freyaSpecial && window.freyaSpecial.mode === 'futures' && window.freyaIsActive && freyaIsActive());
   const ctx = t => { if (voiceLive() && window.freyaContext) freyaContext(t); };
 
@@ -173,11 +188,15 @@
   // While Freya gathers: what she already knows and what she is asking, read-only (she asks out loud).
   function clarifyView(el) {
     const c = S.clar || { questions: [] };
+    const canShow = !!(S.q && S.q.length >= 6);
     el.innerHTML = `<section class="fx-panel fx-gather"><button class="link fx-gback" id="fx-back" aria-label="Back to Futures">‹ Futures</button><p class="fx-k">Freya is gathering</p><h2>${esc(c.framing || S.q)}</h2>
       ${(c.known || []).length ? `<div class="fx-known"><p class="fx-k2">Already known from your data</p><ul>${c.known.map(k => `<li>${esc(String(k).replace(/\s*\((?:F\d+[,\s]*)+\)/g, ''))}</li>`).join('')}</ul></div>` : ''}
       ${(c.questions || []).length ? `<div class="fx-known asking"><p class="fx-k2">What Freya still needs</p><ul>${c.questions.map(x => `<li>${esc(x.q)}</li>`).join('')}</ul><p class="fx-small">Just answer her out loud.</p></div>` : '<p class="fx-small">Your data covers what she needs.</p>'}
       ${(c.missing || []).length ? `<p class="fx-miss">Not available: ${c.missing.map(esc).join('; ')}</p>` : ''}
-      ${voiceLive() ? '' : '<button id="fx-cvoice" class="fx-primary"><i aria-hidden="true"></i>Talk to Freya</button>'}${kbd()}</section>`;
+      ${c.stalled ? '<p class="fx-small fx-stall">The engine is taking longer than usual. Your answers are kept.</p>' : ''}
+      ${canShow ? `<button id="fx-ready" class="fx-primary fx-ready"><i aria-hidden="true"></i>${c.stalled ? 'Try again' : "I've got enough, show me"}</button>` : ''}
+      ${voiceLive() ? '' : `<button id="fx-cvoice" class="${canShow ? 'ghost' : 'fx-primary'}"><i aria-hidden="true"></i>Talk to Freya</button>`}${kbd()}</section>`;
+    if ($('fx-ready')) $('fx-ready').onclick = readyNow;
     if ($('fx-cvoice')) $('fx-cvoice').onclick = () => startVoice(S.q);
     $('fx-back').onclick = () => { S.stage = 'home'; show(); };
     bindKbd(el);
@@ -188,21 +207,29 @@
   }
   async function build(q, answers) {
     if (S.busy) return null; S.busy = true;
-    S.q = q; S.answers = answers || []; S.stage = 'building';
+    newDecision(q); mergeAnswers(answers); S.stage = 'building';
     S.buildMsg = 'Scanning the possible routes, then simulating the strongest…'; show();
     const msgs = ['Weighing each route against your own data…', 'Running the simulations…', 'Separating facts from assumptions…', 'Narrowing to the strongest route…'];
     let mi = 0; const mt = setInterval(() => { const m = $('fx-bmsg'); if (m) m.textContent = msgs[mi++ % msgs.length]; }, 3500);
     try {
-      let r;
-      try { r = await post('analyse', { question: q, answers: S.answers }); }
-      catch (e) { r = { ok: false, need_more: true, say: "I couldn't map that one cleanly yet. Tell me a little more about where you are with it.", questions: [{ q: 'Where are you with this right now?' }] }; }
-      if (r.need_more) { S.clar = { framing: q, questions: r.questions || [], known: (S.clar && S.clar.known) || [] }; S.stage = 'clarify'; show(); return r; }
-      load(r); addRuns(r.simulated_futures || 0); S.list = null; loadList();
+      // The server always returns a presentation (full, brief or a quick read), so a failure here is the network:
+      // retry once, and never turn it into more questions.
+      let r = null;
+      for (let i = 0; i < 2 && !r; i++) { try { r = await post('analyse', { question: q, answers: S.answers }); } catch (e) { if (e.locked) throw e; } }
+      if (!r || !r.routes) { S.fails++; S.stage = 'clarify'; S.clar = S.clar || { framing: q, questions: [], known: [] }; S.clar.questions = []; S.clar.stalled = true; show();
+        return { ok: false, unreachable: true }; }
+      S.fails = 0; load(r); addRuns(r.simulated_futures || 0); S.list = null; loadList();
       return r;
-    } catch (e) { S.stage = S.clar ? 'clarify' : 'home'; show(); return { ok: false, need_more: true, say: 'Something got in the way. Tell me the decision once more.' }; }
+    } catch (e) { S.stage = S.clar ? 'clarify' : 'home'; show(); return { ok: false, unreachable: true, locked: !!e.locked }; }
     finally { clearInterval(mt); S.busy = false; const cv = $('fx-canvas'); if (cv) fracture(cv); }
   }
-
+  // "I've got enough, show me": the visible way through. In a call Freya presents (with everything he told her);
+  // otherwise build straight away from what is known.
+  function readyNow() {
+    if (S.busy) return;
+    if (voiceLive() && window.freyaCue) { freyaCue("He tapped \"I've got enough, show me\". Say \"I've got enough, let me show you\" and call futures_build now with every answer he has given. Ask nothing more."); const b = $('fx-ready'); if (b) { b.disabled = true; b.textContent = 'Freya is building it…'; } return; }
+    build(S.q, []);
+  }
   // ---------------- the deck ----------------
   function load(r) {
     S.res = r; S.levers = FM.normLevers(r.levers || (r.sim && r.sim.levers), r.defaults);
@@ -477,16 +504,17 @@
     if (page !== 'futures' && window.freyaNeuro) freyaNeuro.go('futures');
     try {
       if (name === 'futures_prepare') {
-        S.q = String(a.question || S.q || ''); S.stage = 'building'; S.buildMsg = 'Reading what your data already says…'; show();
-        const c = await post('clarify', { question: S.q }); S.clar = c; S.stage = 'clarify'; show();
-        return JSON.stringify({ framing: c.framing, questions: c.questions, already_known: c.known, missing_data: c.missing, facts_available: c.facts });
+        newDecision(String(a.question || S.q || '')); S.stage = 'building'; S.buildMsg = 'Reading what your data already says…'; show();
+        const c = await post('clarify', { question: S.q }); c.questions = freshQs(c.questions); S.clar = c; S.stage = 'clarify'; show();
+        c.questions.forEach(x => S.asked.push(x.q));
+        return JSON.stringify({ framing: c.framing, questions: c.questions, already_known: c.known, already_answered: S.answers.map(x => x.q + ' → ' + x.a), missing_data: c.missing, facts_available: c.facts,
+          rule: c.questions.length ? `Ask only these (${c.questions.length}), one at a time, never anything already answered. Then say "I've got enough, let me show you" and call futures_build with every answer.` : `You have enough. Say "I've got enough, let me show you" and call futures_build now. Ask nothing more.` });
       }
       if (name === 'futures_build') {
-        const answers = Array.isArray(a.answers) ? a.answers : [];
-        const r = await build(String(a.question || S.q), answers);
-        if (!r) return 'Already building; wait for it.';
-        if (r.need_more) return JSON.stringify({ need_more: true, ask_naturally: (r.questions || []).map(x => x.q), note: 'Ask these in conversation, one at a time, then call futures_build again with all answers. Do not mention any error.' });
-        if (r.qualitative) return JSON.stringify({ shown_on_screen: true, QUALITATIVE: 'Not enough of their own data for reliable numbers: say this early, and never state a percentage, chance or figure.', slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), routes: r.routes.map(x => ({ name: x.name, risk: lvl(x.risk), upside: lvl(x.reward), time: x.time_label, likely: x.likely, best: x.upside, worst: x.downside })), recommended: r.verdict, missing: r.missing }).slice(0, 7000);
+        const r = await build(String(a.question || S.q), Array.isArray(a.answers) ? a.answers : []);
+        if (!r) return 'Already building; wait for it and keep him company with one short, relevant fun fact. Do not ask questions.';
+        if (r.unreachable) return JSON.stringify({ shown_on_screen: false, note: r.locked ? 'The app is locked; ask him to unlock it, then call futures_build again.' : S.fails >= 2 ? 'The engine is unavailable right now. Tell him plainly in one line, say his answers are kept, and that the "Try again" button on screen will build it. Ask NO questions.' : 'The engine did not answer. Do NOT ask any questions. Say in one line that it is taking a little longer, then call futures_build again straight away.' });
+        if (r.qualitative) return JSON.stringify({ shown_on_screen: true, ...(r.quick ? { QUICK_READ: 'The full engine did not finish, so this is a quick read from what they told you. Say so in one line, present it, and offer to run the full version later.' } : {}), QUALITATIVE: 'Not enough of their own data for reliable numbers: say this early, and never state a percentage, chance or figure.', slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), routes: r.routes.map(x => ({ name: x.name, risk: lvl(x.risk), upside: lvl(x.reward), time: x.time_label, likely: x.likely, best: x.upside, worst: x.downside })), recommended: r.verdict, missing: r.missing }).slice(0, 7000);
         return JSON.stringify({ shown_on_screen: true, slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), metric: r.metric, reality_check: r.reality_check || '', key_variables: (r.key_variables || []).map(k => k.label + ': ' + k.p_low + '% to ' + k.p_high + '% of runs work'), routes: r.routes.map(x => { const sm = simOf(x.name) || {}; return { name: x.name, risk: x.risk, reward: x.reward, time: x.time_label, demands: x.demands, chance_pct: sm.p_success, likely: Math.round(sm.p50), bad_case: Math.round(sm.p10), good_case: Math.round(sm.p90), facts: x.claims.filter(c => c.kind === 'fact').length, assumptions: x.claims.filter(c => c.kind === 'assumption').length }; }), verdict: r.verdict, simulation_ranks_first: S.sim.winner, routes_scanned: r.scanned_count, futures_simulated: r.simulated_futures, missing_data: r.missing, sources_used: r.sources_used }).slice(0, 9000);
       }
       if (name === 'futures_slide') {

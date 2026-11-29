@@ -39,11 +39,12 @@ await ctx.route(u => /\/api\//.test(u.pathname), async r => {
       if (u.searchParams.get('view') === 'get') return J(u.searchParams.get('id') === legacy.id ? { ok: true, id: legacy.id, question: legacy.question, created_at: legacy.created_at, routes: [{ name: 'Steady £200/month', summary: 'Auto-save', risk: 'low', reward: 'medium', likelihood: 'high', upside: 'u', downside: 'd', first_step: 'f', evidence: [], assumptions: [] }], recommended: 'Steady £200/month', why: 'fits', simulated_futures: 3000 } : { ...FX, saved: !!store.saved, ...(store.saved || {}), checkins: store.checkins });
       return J({ items: [item, legacy], due: item.due ? 1 : 0, lifetime_simulated: FX.simulated_futures + 3000 });
     }
+    if (body.action === 'clarify' && globalThis.__CLAR === 'loop') { await new Promise(x => setTimeout(x, 200)); return J({ ok: true, question: body.question, framing: body.question, questions: [{ q: 'Where are you with this right now?' }, { q: 'What would you count as a win, and by when?' }, { q: 'How much could you put aside each month?' }, { q: 'Is the date fixed?' }], known: [] }); }
     if (body.action === 'clarify') { await new Promise(x => setTimeout(x, 300)); return J({ ok: true, question: body.question, framing: 'Go freelance or stay employed?', questions: [{ q: 'How many hours a week could you give it?', why: 'Sets which routes are realistic' }, { q: 'How many months of costs have you saved?', why: 'Runway decides the risk' }], known: ['You sleep about 6.5h on weeknights (F2)'], facts: 6, missing: ['No bank data for this account'] }); }
     if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900));
       const mode = globalThis.__ANALYSE || 'full';
       if (mode === 'broken') return J({ error: 'Futures engine error' }, 502);
-      if (mode === 'thin1') { globalThis.__ANALYSE = 'qual'; return J({ ok: false, need_more: true, questions: [{ q: 'Where are you with this right now?' }] }); }
+      if (mode === 'quick') return J({ ...FX, question: body.question, qualitative: true, quick: true, simulated_futures: 0, key_variables: [], disclaimer: 'Quick read built from what you told me and your data: the full engine did not answer in time, so no chances or figures are shown.' });
       if (mode === 'qual') return J({ ...FX, question: body.question, qualitative: true, simulated_futures: 0, key_variables: [], disclaimer: 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' });
       return J({ ...FX, question: body.question }); }
     if (body.action === 'save') { store.saved = { chosen: body.chosen, next_checkin: '2026-12-05', prediction: { route: body.chosen, p_success: 61, p10: -400, p50: 4200, p90: 8800, unit: '£', metric: FX.metric.label, months: 12 } }; return J({ ok: true, saved: true, ...store.saved }); }
@@ -155,11 +156,8 @@ ok('save: live status + re-think trigger shown', await p.isVisible('.fx-tracking
 await shot('deck-saved');
 await emit({ toolCall: { functionCalls: [{ id: 't3', name: 'futures_history', args: {} }] } }); await p.waitForTimeout(700);
 ok('voice: history tool lists futures', /Freelance|freelance/.test(await lastResp('t3') || ''));
-// ---- thin data: need_more -> asked in conversation -> qualitative, no numbers ----
-globalThis.__ANALYSE = 'thin1';
-await emit({ toolCall: { functionCalls: [{ id: 'q1', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [] } }] } }); await p.waitForTimeout(1600);
-const q1 = JSON.parse(await lastResp('q1') || '{}'); ok('thin: build asks for more in conversation, no error', q1.need_more && (q1.ask_naturally || []).length && !/error/i.test(await p.textContent('#fx-body')), q1);
-ok('thin: screen lands on Freya gathering, not a broken page', await p.isVisible('.fx-gather'));
+// ---- thin data -> qualitative, no numbers ----
+globalThis.__ANALYSE = 'qual';
 await emit({ toolCall: { functionCalls: [{ id: 'q2', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [{ q: 'Where are you now?', a: 'just an idea' }] } }] } });
 await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(500);
 const q2 = JSON.parse(await lastResp('q2') || '{}'); ok('thin: qualitative result flagged for Freya', !!q2.QUALITATIVE, Object.keys(q2));
@@ -171,11 +169,29 @@ await shot('deck-qual');
 await p.click('#fx-next'); await p.click('#fx-next'); await p.waitForTimeout(700); await shot('qual-route');
 ok('thin: route tiles use words, not numbers', /Low|Medium|High/.test(await p.textContent('#fx-s2 .fx-tiles')) && !/\d+%/.test(await p.textContent('#fx-s2')));
 await p.evaluate(() => document.querySelector('.fx-prog [data-go]:last-child').click()); await p.waitForTimeout(700); await shot('qual-verdict');
-// ---- malformed / failing engine: graceful conversational fallback ----
+// ---- REGRESSION (prod loop 29 Nov): asked/answered tracked, never re-asked, capped at 3, always ends in a presentation ----
+globalThis.__CLAR = 'loop';
+await emit({ toolCall: { functionCalls: [{ id: 'l1', name: 'futures_prepare', args: { question: 'Should I marry my partner abroad in 2027?' } }] } }); await p.waitForTimeout(900);
+const l1 = JSON.parse(await lastResp('l1') || '{}'); ok('loop: prepare caps questions at 3', (l1.questions || []).length === 3, l1.questions);
+ok('loop: rule tells Freya to say "I\'ve got enough, let me show you"', /I've got enough, let me show you/.test(l1.rule || ''), l1.rule);
+ok('loop: visible "I\'ve got enough, show me" button while gathering', await p.isVisible('#fx-ready') && /got enough/i.test(await p.textContent('#fx-ready')));
+await shot('gather-ready');
 globalThis.__ANALYSE = 'broken';
-await emit({ toolCall: { functionCalls: [{ id: 'x1', name: 'futures_build', args: { question: 'Should I learn piano?', answers: [] } }] } }); await p.waitForTimeout(1600);
-const x1 = JSON.parse(await lastResp('x1') || '{}'); ok('broken engine: Freya gets need_more, never an error', x1.need_more && !/error/i.test(JSON.stringify(x1.ask_naturally)), x1);
-ok('broken engine: no broken screen', await p.isVisible('.fx-gather'));
+await emit({ toolCall: { functionCalls: [{ id: 'l2', name: 'futures_build', args: { question: 'Should I marry my partner abroad in 2027?', answers: [{ q: 'Where are you with this right now?', a: 'Just an idea' }] } }] } }); await p.waitForTimeout(2600);
+const l2 = JSON.parse(await lastResp('l2') || '{}'); ok('loop: unreachable engine never asks a question back', !l2.need_more && !l2.ask_naturally && /Do NOT ask|Ask NO/i.test(l2.note || ''), l2);
+ok('loop: no broken screen, Try again offered', await p.isVisible('.fx-gather') && /Try again/.test(await p.textContent('#fx-ready')));
+await emit({ toolCall: { functionCalls: [{ id: 'l3', name: 'futures_prepare', args: { question: 'Should I marry my partner abroad in 2027?' } }] } }); await p.waitForTimeout(900);
+const l3 = JSON.parse(await lastResp('l3') || '{}'); ok('loop: re-prepare never repeats an asked question', (l3.questions || []).length === 0, l3.questions);
+ok('loop: already answered passed to Freya', (l3.already_answered || []).some(x => /Just an idea/.test(x)), l3.already_answered);
+await p.click('#fx-ready'); await p.waitForTimeout(400);
+const cueR = await p.evaluate(() => (window.__sent.filter(m => m.realtimeInput && /got enough/.test(m.realtimeInput.text || '')).pop() || {}).realtimeInput);
+ok('loop: tapping "show me" in a call tells Freya to present now', !!cueR, cueR);
+globalThis.__ANALYSE = 'quick';
+await emit({ toolCall: { functionCalls: [{ id: 'l4', name: 'futures_build', args: { question: 'Should I marry my partner abroad in 2027?', answers: [{ q: 'How much could you put aside each month?', a: '1,000 from December' }] } }] } });
+await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(400);
+const l4 = JSON.parse(await lastResp('l4') || '{}'); ok('loop: engine fallback still shows a presentation (quick read flagged)', l4.shown_on_screen && !!l4.QUICK_READ && !!l4.QUALITATIVE, Object.keys(l4));
+const an4 = posts.filter(x => x.action === 'analyse').pop(); ok('loop: every answer so far is sent (merged, no duplicates)', an4 && an4.answers.length === 2 && an4.answers.some(a => /Just an idea/.test(a.a)), an4 && an4.answers);
+globalThis.__CLAR = '';
 globalThis.__ANALYSE = 'full';
 await p.click('#fx-vend'); await p.waitForTimeout(600); ok('voice: End closes voice bar', !(await p.isVisible('#fx-voice')));
 // ---- home + due + check-in ----
