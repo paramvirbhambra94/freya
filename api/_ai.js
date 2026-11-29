@@ -67,7 +67,8 @@ async function respond(parts, schema, { timeout = 30000, maxTokens, reason } = {
     if (r.status === 400 && /reasoning/.test(err.param || err.message || '') && body.reasoning) { delete body.reasoning; i--; continue; } // model without reasoning effort
     if (!(r.status === 404 || (r.status === 400 && /model/.test(err.param || err.code || '')) || r.status === 403)) break;       // only retry "can't use this model"
   }
-  if (!r.ok) throw new Error('openai_' + r.status);
+  if (!r.ok) throw new Error('openai_' + r.status + (j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 140) : ''));
+  if (j.status === 'incomplete') throw new Error('openai_incomplete: ' + ((j.incomplete_details || {}).reason || 'unknown') + ' (output ' + ((j.usage || {}).output_tokens || '?') + ' tokens)');
   const t = typeof j.output_text === 'string' ? j.output_text : (j.output || []).filter(o => o.type === 'message').flatMap(o => o.content || []).filter(c => c.type === 'output_text').map(c => c.text).join('');
   return schema ? JSON.parse(t) : t.trim();
 }

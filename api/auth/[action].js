@@ -42,6 +42,13 @@ module.exports = withUser(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const action = req.query.action;
     // Public OpenAI self-test (booleans + model names only, no user data); once per 10 minutes, then cached answer only.
+    if (action === 'ai-health-futures') { // same throttle pattern, its own bucket: one real Futures-engine probe per 10 minutes
+      const D = require('../_db');
+      const key = 'ai_health_fx:' + Math.floor(Date.now() / 6e5);
+      const got = !configured() ? (HEALTH_AT[key] ? [] : (HEALTH_AT[key] = 1, [1])) : await D.runAs(D.ownerCtx(), () => D.db('notifications_sent?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: { key } })).catch(() => null);
+      if (!got || !got.length) return res.status(429).json({ throttled: true });
+      return res.status(200).json(await D.runAs(D.ownerCtx(), () => require('../_futures').probe()));
+    }
     if (action === 'ai-health') {
       const D = require('../_db'); const AI = require('../_ai');
       const key = 'ai_health:' + Math.floor(Date.now() / 6e5);

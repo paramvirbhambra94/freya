@@ -206,18 +206,19 @@ function bankChecks(money, routes, timeline) {
   }
   return { runs, checks };
 }
+const analysisPrompt = (question, facts, missing) => `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
+RULES: Never present a simulated outcome as a prediction or guarantee; say "on the evidence" and give ranges, not false precision. If his expectations look unrealistic against his data, say so plainly. In "missing", name the information that would most change the answer, and in the verdict "why" name the 1-2 variables the outcome is most sensitive to. A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
+DECISION: ${question}
+HIS DATA (numbered facts):
+${facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
+NOT AVAILABLE: ${missing.join('; ') || 'nothing notable'}`;
 async function analyse(b) {
   const question = clip(String(b.question || ''), 600).trim();
   if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
   const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 4).map(a => ({ q: clip(a && a.q, 200), a: clip(a && a.a, 400) })).filter(a => a.a.trim());
   const g = await gather();
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
-  const ask = () => gen([{ text: `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
-RULES: Never present a simulated outcome as a prediction or guarantee; say "on the evidence" and give ranges, not false precision. If his expectations look unrealistic against his data, say so plainly. In "missing", name the information that would most change the answer, and in the verdict "why" name the 1-2 variables the outcome is most sensitive to. A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
-DECISION: ${question}
-HIS DATA (numbered facts):
-${g.facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
-NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4, reason: 'medium' });
+  const ask = () => gen([{ text: analysisPrompt(question, g.facts, g.missing) }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4, reason: 'medium' });
   // Robust: retry once on a failed, empty or malformed answer; then fall back to the conversation (never a broken screen).
   let v = null;
   for (let i = 0; i < 2 && !(v && v.routes.length); i++) { const raw = await ask().catch(() => null); try { v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); } catch (e) { v = null; } }
@@ -315,4 +316,18 @@ async function dueSummary() {
   const rows = await db(`neuro_futures?select=id,question,chosen,next_checkin,prediction&saved=eq.true&status=eq.tracking&next_checkin=lte.${today}&order=next_checkin.asc&limit=5`).catch(() => []);
   return rows;
 }
-module.exports = { opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
+// Real-model probe (public health check, throttled): runs the exact analysis prompt + schema on a synthetic case
+// (no user data, nothing saved) and reports what happened, so a failing engine is visible.
+async function probe() {
+  const facts = ['Salary £28,300 a year, full time since Sep 2025', 'Can save £1,000 a month from December', 'Runs a small business on the side', 'Wants the wedding around Aug 2027; date is flexible', 'Partner lives abroad; visa needed later', 'No savings started yet'].map((t, i) => ({ id: 'F' + (i + 1), source: 'answers', text: t }));
+  const text = analysisPrompt('Plan to marry my partner abroad around August 2027 while working full time', facts, ['bank data']);
+  const AI = require('./_ai'), out = { provider: AI.provider() };
+  let t = Date.now();
+  try { const r = await AI.respond([{ text }], ANALYSIS, { timeout: 45000, reason: 'medium' }); const v = validate(r, facts); out.openai = { ok: v.routes.length > 0, routes: v.routes.length, ms: Date.now() - t }; }
+  catch (e) { out.openai = { ok: false, error: String(e.message || e).slice(0, 200), ms: Date.now() - t }; }
+  t = Date.now();
+  try { const r = await gen([{ text }], ANALYSIS, { timeout: 45000, temperature: 0.4, reason: 'medium' }); const v = validate(r, facts); out.app_path = { ok: v.routes.length > 0, routes: v.routes.length, ms: Date.now() - t }; }
+  catch (e) { out.app_path = { ok: false, error: String(e.message || e).slice(0, 200), ms: Date.now() - t }; }
+  return out;
+}
+module.exports = { probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
