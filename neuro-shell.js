@@ -500,7 +500,7 @@
       const d = await api('neuro=trajectory');
       const row = (x, cls) => `<li class="${cls}"><div class="l tx"><strong>${esc(x.label)}</strong><small>${esc(x.evidence)}</small></div><div class="v"><span>${esc(fmtVal(x.before, x.unit))}</span><i aria-hidden="true">→</i><b>${esc(fmtVal(x.now, x.unit))}</b></div><em class="${cls}">${esc(fmtChange(x))}</em>${whyBtn(x.why, x.label, 'trajectory')}</li>`;
       const P = d.period || {};
-      el.innerHTML = `<div class="nx-verdict ${d.verdict === 'Improvement' ? 'up' : d.verdict === 'Downfall' ? 'down' : ''}"><strong>${esc(d.verdict)}</strong><small>${P.now_from ? esc(fmtRange(P.before_from, P.before_to)) + ' vs ' + esc(fmtRange(P.now_from, P.now_to)) : esc(P.now || '')}</small></div>` +
+      el.innerHTML = `<div class="nx-verdict ${d.verdict === 'Moving up' ? 'up' : d.verdict === 'Room to grow' ? 'down' : ''}"><strong>${esc(d.verdict)}</strong><small>${P.now_from ? esc(fmtRange(P.before_from, P.before_to)) + ' vs ' + esc(fmtRange(P.now_from, P.now_to)) : esc(P.now || '')}</small></div>` +
         (d.good.length ? `<p class="nx-k">The good</p><ul class="nx-traj">${d.good.map(x => row(x, 'good')).join('')}</ul>` : '') +
         (d.bad.length ? `<p class="nx-k">The bad</p><ul class="nx-traj">${d.bad.map(x => row(x, 'bad')).join('')}</ul>` : '') +
         (d.steady.length ? `<p class="nx-k">Holding</p><ul class="nx-traj">${d.steady.map(x => row(x, '')).join('')}</ul>` : '') +
@@ -798,7 +798,7 @@
   $('nx-sheet-back').onclick = () => closeSheet();
 
   // ---------------- screen awareness: Freya always knows what he is looking at ----------------
-  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (improvement or downfall, what Freya learned, action ledger)', settings: 'Settings' };
+  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (your trajectory, what Freya learned, action ledger)', settings: 'Settings' };
   function visibleScreen() {
     const open = id => { const e = $(id); return e && !e.hidden ? e : null; };
     let e;

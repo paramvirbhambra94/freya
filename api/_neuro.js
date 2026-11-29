@@ -259,7 +259,7 @@ async function sleepLine() {
 async function sleepList() { return { sessions: await db('neuro_sleep?select=id,started_at,ended_at,summary,tiredness&order=started_at.desc&limit=14') }; }
 async function sleepDelete(id) { if (!/^[0-9a-f-]{36}$/.test(String(id))) return { ok: false }; await db(`neuro_sleep?id=eq.${id}`, { method: 'DELETE' }); return { ok: true }; }
 
-// ---------------- Vault: improvement or downfall ----------------
+// ---------------- Vault: your trajectory ----------------
 async function trajectory() {
   const date = london().date, a0 = dayStr(date, -6), b0 = dayStr(date, -13), b1 = dayStr(date, -7);
   const p = await getProfile(), isl = islamicOn(p);
@@ -303,7 +303,7 @@ async function trajectory() {
   const sl = (f, t) => { const v = sleep.filter(x => x.ended_at && inRange(x.started_at.slice(0, 10), f, t)).map(x => (new Date(x.ended_at) - new Date(x.started_at)) / 36e5); return v.length >= 2 ? v.reduce((x, y) => x + y, 0) / v.length : null; };
   cmp('Sleep Focus session length', sl(a0, date), sl(b0, b1), 'h/night', true, 'Sleep Focus (session length, not proven sleep)');
   const total = good.length + bad.length + steady.length;
-  const verdict = total < 2 ? 'Not enough data yet' : good.length > bad.length ? 'Improvement' : bad.length > good.length ? 'Downfall' : 'Holding steady';
+  const verdict = total < 2 ? 'Not enough data yet' : good.length > bad.length ? 'Moving up' : bad.length > good.length ? 'Room to grow' : 'Holding steady';
   return { period: { now: `${a0} to ${date}`, before: `${b0} to ${b1}`, now_from: a0, now_to: date, before_from: b0, before_to: b1 }, verdict, score: good.length - bad.length, good, bad, steady, stale, measured: total, note: 'Compares your last 7 days with the 7 before, from your own records only. Missing sources are left out, not guessed.' };
 }
 

@@ -991,7 +991,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && au
 // ================= Salah: view-only tracker behind a button. Only Freya logs a prayer, with proof. =================
 window.freyaSalahPanel = (() => {
   const btn = $('sbtn'), view = $('salahv');
-  const EV = { camera: 'Verified · camera', masjid: 'At masjid', freya: 'Marked by Freya' };
+  const EV = { camera: 'Recorded · camera', masjid: 'At masjid', freya: 'Marked by Freya' };
   const DONE = ['done', 'prayed', 'jamaah', 'qada'];
   const nowMin = () => { const n = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/London' })); return n.getHours() * 60 + n.getMinutes(); };
   const toM = hm => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; };

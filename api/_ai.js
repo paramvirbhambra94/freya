@@ -105,7 +105,7 @@ async function health() {
     out.candidates = { realtime: ids.filter(i => /realtime/.test(i) && !/preview|mini/.test(i)).sort().slice(-6), text: ids.filter(i => /^gpt-[56][.\d]*(-[a-z]+)?$/.test(i)).sort().slice(-12), transcribe: ids.filter(i => /transcribe/.test(i)).slice(-4) };
   } catch (e) { out.auth = 'error:' + e.message; }
   try { // 2. Responses reasoning + tool calling
-    const body = { model: M.text(), store: false, max_output_tokens: 400, tool_choice: 'required',
+    const body = { model: M.text(), store: false, max_output_tokens: 1200, tool_choice: 'required', reasoning: { effort: 'medium' },
       tools: toTools([{ name: 'track_commitment', description: 'Track something the user said they will do.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' }, due: { type: 'STRING', description: 'ISO date-time' } }, required: ['text'] } }]),
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'Today is 2026-11-29. I will call my mum tomorrow at 6pm, please track that.' }] }] };
     const r = await fetch(OPENAI + '/responses', { method: 'POST', headers: H, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const j = await r.json().catch(() => ({}));
@@ -113,7 +113,13 @@ async function health() {
     out.responses = r.ok ? 'ok' : 'http_' + r.status + (j.error && j.error.code ? ':' + j.error.code : '');
     out.tool_call = fc ? { name: fc.name, args: (() => { try { return JSON.parse(fc.arguments); } catch (e) { return null; } })() } : null;
     out.reasoning_tokens = j.usage && j.usage.output_tokens_details ? j.usage.output_tokens_details.reasoning_tokens : null;
+    out.usage_tool = j.usage ? { in: j.usage.input_tokens, out: j.usage.output_tokens } : null;
   } catch (e) { out.responses = 'error:' + e.message; }
+  try { // 2b. the app's own structured-output path (respond(), as Futures/sections use it), with reasoning
+    const D = require('./_db'); const t1 = Date.now();
+    const r = await D.runAs(D.ownerCtx(), () => respond([{ text: 'A plan needs 6 hours a week; the person has 4 free hours a week. Is it realistic? Answer in JSON.' }], { type: 'OBJECT', properties: { realistic: { type: 'BOOLEAN' }, reason: { type: 'STRING' } }, required: ['realistic', 'reason'] }, { reason: 'medium', maxTokens: 800 }));
+    out.structured = { ok: typeof r.realistic === 'boolean', realistic: r.realistic, reason: String(r.reason || '').slice(0, 160), ms: Date.now() - t1 };
+  } catch (e) { out.structured = 'error:' + e.message; }
   let secret = null;
   try { // 3. Realtime client secret
     const o = await realtimeSecret({ instructions: 'You are Freya, a warm assistant. Keep replies to one short sentence.', tools: [{ name: 'track_commitment', description: 'Track a commitment.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } }] });
@@ -127,11 +133,11 @@ async function health() {
       const timer = setTimeout(() => end('timeout'), 20000);
       ws.onerror = () => { clearTimeout(timer); end('ws_error'); };
       ws.onmessage = ev => { let e; try { e = JSON.parse(ev.data); } catch (x) { return; }
-        if (e.type === 'session.created') { v.connected = true; ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say hello to Eesah in one short sentence.' }] } })); ws.send(JSON.stringify({ type: 'response.create' })); }
+        if (e.type === 'session.created') { v.connected = true; v.voice = e.session && ((e.session.audio && e.session.audio.output && e.session.audio.output.voice) || e.session.voice); ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say hello to Eesah in one short sentence.' }] } })); ws.send(JSON.stringify({ type: 'response.create' })); }
         else if (e.type === 'response.output_audio.delta' || e.type === 'response.audio.delta') v.audio_bytes += Math.floor((e.delta || '').length * 3 / 4);
         else if (e.type === 'response.output_audio_transcript.delta' || e.type === 'response.audio_transcript.delta') v.transcript += e.delta || '';
         else if (e.type === 'error') { v.error = e.error && (e.error.code || e.error.message); clearTimeout(timer); end('error'); }
-        else if (e.type === 'response.done') { v.status = e.response && e.response.status; clearTimeout(timer); end('done'); } };
+        else if (e.type === 'response.done') { v.status = e.response && e.response.status; v.usage = e.response && e.response.usage ? { in: e.response.usage.input_tokens, out: e.response.usage.output_tokens, audio_out: (e.response.usage.output_token_details || {}).audio_tokens } : null; clearTimeout(timer); end('done'); } };
     });
   }
   out.ms = Date.now() - t0;
