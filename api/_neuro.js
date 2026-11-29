@@ -307,7 +307,7 @@ async function trajectory() {
   return { period: { now: `${a0} to ${date}`, before: `${b0} to ${b1}`, now_from: a0, now_to: date, before_from: b0, before_to: b1 }, verdict, score: good.length - bad.length, good, bad, steady, stale, measured: total, note: 'Compares your last 7 days with the 7 before, from your own records only. Missing sources are left out, not guessed.' };
 }
 
-// ---------------- Futures (Doctor Strange outcome simulation, evidence-based) ----------------
+// ---------------- Futures (outcome simulation, evidence-based) ----------------
 const FUT_SCHEMA = OBJ({
   framing: S('one line restating the decision'),
   routes: ARR(OBJ({
@@ -336,7 +336,7 @@ async function futures(b) {
   const obs = await db('neuro_observations?select=text,confidence&status=neq.dismissed&order=created_at.desc&limit=15').catch(() => []);
   if (obs.length) ctx.push('Observed patterns: ' + obs.map(o => `${o.text} (${o.confidence})`).join(' | '));
   if (p.life_plan) ctx.push('His life plan: ' + String(p.life_plan).slice(0, 2000));
-  const r = await gen([{ text: `You are Freya's outcome simulation engine (the "Doctor Strange" view: look across possible futures, then name the strongest route on the evidence, never a guaranteed winner). Be honest: this is scenario modelling, not prediction. Use ONLY the facts in HIS DATA as evidence; anything else is an assumption. Weigh risk against reward realistically, include the do-nothing route, and be direct if a route is a bad idea. No financial products, trading or investment advice; finance stays read-only.\nDECISION: ${question}\nHIS DATA:\n${ctx.join('\n')}` }], FUT_SCHEMA, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 50000, temperature: 0.4, reason: 'medium' });
+  const r = await gen([{ text: `You are Freya's outcome simulation engine (look across possible futures, then name the strongest route on the evidence, never a guaranteed winner). Be honest: this is scenario modelling, not prediction. Use ONLY the facts in HIS DATA as evidence; anything else is an assumption. Weigh risk against reward realistically, include the do-nothing route, and be direct if a route is a bad idea. No financial products, trading or investment advice; finance stays read-only.\nDECISION: ${question}\nHIS DATA:\n${ctx.join('\n')}` }], FUT_SCHEMA, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 50000, temperature: 0.4, reason: 'medium' });
   let simulated = 0;
   for (const rt of r.routes || []) {
     if (!(d && M && rt.money && rt.money.applies)) continue;

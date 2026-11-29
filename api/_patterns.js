@@ -1,4 +1,4 @@
-// Pattern learning on his own transactions ("Doctor Strange": learn how he really spends, so the futures are his).
+// Pattern learning on his own transactions (learn how he really spends, so the futures are his).
 // Learns: when he spends (weekday, time of day, weekends, late nights, after payday, merchant rhythms), what sets it off
 // (calendar load, habits/prayers missed) with significance tests, weekly forecasts scored against reality, and the
 // weights the Monte Carlo engine uses. Patterns are introduced to him gradually; nothing here is shown until introduced.

@@ -21,7 +21,7 @@ module.exports = withUser(async (req, res) => {
           trajectory: NEURO.trajectory, futures: NEURO.futuresList, trainer: NEURO.trainer, connect: NEURO.connectLast,
           finance: NEURO.finance, contacts: NEURO.contacts, sleep: NEURO.sleepList, salah_times: () => NEURO.salahTimes(q),
           actions: () => AUTH.list({ status: q.status }),
-          commitments: () => COMMIT.list(q), reviews: () => REVIEW.list(), review: () => REVIEW.build({})
+          commitments: () => COMMIT.list(q), area: () => require('./_areas').brief(String(q.k || '')), reviews: () => REVIEW.list(), review: () => REVIEW.build({})
         }[q.neuro];
         if (!G) return res.status(400).json({ error: 'Unknown view' });
         return res.status(200).json(await G());
@@ -65,6 +65,12 @@ module.exports = withUser(async (req, res) => {
       case 'neuro_sleep': return res.status(200).json(await NEURO.sleepSave(b));
       case 'neuro_sleep_delete': return res.status(200).json(await NEURO.sleepDelete(b.id));
       // Action ledger: propose never executes; approve binds id + exact-parameter hash, once, before expiry.
+      case 'area_act': { // Freya-run areas: routine kinds run now (ledgered); anything else becomes an approval card
+        const AU = AUTH, kind = String(b.kind || ''), pol = AU.POLICY[kind];
+        if (!pol) return res.status(400).json({ ok: false, error: 'Unknown action. Denied by default.' });
+        const INAPP = new Set(['plan_tune', 'plan_untune']); // only in-app, reversible routines run from a tap here
+        return res.status(200).json(pol.authority === 'routine' && INAPP.has(kind) ? await AU.routine(kind, b.params || {}, String(b.why || 'From a Freya area plan')) : await AU.propose({ kind, params: b.params || {}, why: b.why }));
+      }
       case 'action_propose': return res.status(200).json(await AUTH.propose({ kind: b.kind, params: b.params, why: b.why }));
       case 'action_approve': return res.status(200).json(await AUTH.approve(b.id, b.hash));
       case 'action_deny': return res.status(200).json(await AUTH.deny(b.id));

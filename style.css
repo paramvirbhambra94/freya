@@ -1236,3 +1236,41 @@ body[data-fx=home] .fx-title{margin-top:-18px!important}
 .fx-gather #fx-cvoice.ghost{width:100%;max-width:360px;margin-top:10px;min-height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center;gap:8px}
 .fx-gather #fx-cvoice.ghost i{display:none}
 .fx-gather .fx-stall{margin-top:16px;color:#d9b77a}
+/* ---- Freya runs each area (v31): her plan first, manual controls tucked away ---- */
+.nx-fplan{position:relative;margin:2px 0 18px;padding:18px 16px 14px;border-radius:22px;background:radial-gradient(120% 90% at 0% 0%,#37D6CF14,transparent 60%),radial-gradient(100% 80% at 100% 100%,#9475F512,transparent 60%),#0b1420;border:1px solid #37D6CF2e;box-shadow:0 18px 50px -30px #37D6CF55;animation:fx-rise .55s both cubic-bezier(.2,.8,.2,1)}
+.nx-fplan-v{margin:0 0 16px}
+.nx-fp-k{display:flex;align-items:center;gap:8px;margin:0 0 8px!important;font-size:10.5px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:#37D6CF}
+.nx-fp-k i{width:7px;height:7px;border-radius:50%;background:#37D6CF;box-shadow:0 0 10px #37D6CF;animation:pulse 2.4s ease-in-out infinite}
+.nx-fp-k small{margin-left:auto;font-size:10.5px;letter-spacing:.02em;text-transform:none;font-weight:500;color:#7f97ad}
+.nx-fp-line{margin:0 0 12px;font-size:17.5px;line-height:1.42;letter-spacing:-.01em;color:#eaf2f8;text-wrap:pretty}
+.nx-shimmer{background:linear-gradient(90deg,#8fa3b8 0%,#e6f6f5 50%,#8fa3b8 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nx-sh 1.6s linear infinite}
+@keyframes nx-sh{to{background-position:-200% 0}}
+.nx-fp-did{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:10px 12px;border-radius:14px;background:#37D6CF12;border:1px solid #37D6CF2a;font-size:13px;color:#cfeeea}
+.nx-fp-did b{color:#37D6CF}.nx-fp-did span{flex:1}.nx-fp-did .link{font-size:12.5px;color:#9fd8d3}
+.nx-fp-items{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:0}
+.nx-fp-items li{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid #ffffff0d}
+.nx-fp-items li:first-child{border-top:0}
+.nx-fp-items li:before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#5d7389;align-self:flex-start;margin-top:7px}
+.nx-fp-items li.lv-good:before{background:#37D6CF;box-shadow:0 0 6px #37D6CF}.nx-fp-items li.lv-warn:before{background:#ffc86b}.nx-fp-items li.lv-risk:before{background:#ff8a8a;box-shadow:0 0 6px #ff8a8a88}
+.nx-fp-items .tx{flex:1;min-width:0;display:grid;gap:2px}.nx-fp-items .tx span{font-size:14px;line-height:1.4;color:#dde7f0}.nx-fp-items .tx small{font-size:12px;color:#8399ad}
+.nx-fp-items .a{display:flex;align-items:center;gap:6px;flex:none}
+.nx-fp-act{min-height:32px;padding:0 13px;border-radius:16px;font-size:12.5px;font-weight:600;color:#d8fbf8;background:#37D6CF1f;border:1px solid #37D6CF4d;box-shadow:none;white-space:nowrap}
+.nx-fp-act:active{transform:scale(.97)}
+.nx-fp-talk{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:46px;border-radius:23px;font-size:14px;font-weight:600;color:#e9fffd;background:linear-gradient(135deg,#37D6CF22,#9475F51c);border:1px solid #37D6CF45;box-shadow:0 10px 30px -16px #37D6CF77}
+.nx-fp-talk:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 10px var(--teal)}
+details.nx-manual{margin:6px 0 4px;border-radius:16px;border:1px solid #ffffff12;background:#0a121c}
+details.nx-manual>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;font-size:13px;color:#9db0c2;cursor:pointer}
+details.nx-manual>summary::-webkit-details-marker{display:none}
+details.nx-manual>summary i{font-style:normal;transition:transform .25s;color:#6f8599}
+details.nx-manual[open]>summary i{transform:rotate(90deg)}
+details.nx-manual[open]>summary{border-bottom:1px solid #ffffff0d}
+.nx-manual-in{padding:12px 14px 14px}
+.nx-manual-in>:first-child{margin-top:0}
+@media (prefers-reduced-motion:reduce){.nx-fplan,.nx-fp-k i,.nx-shimmer{animation:none}.nx-shimmer{color:#9fb2c4;background:none}}
+.nx-fp-items .nx-whyb{margin:0!important;padding:0 11px!important;align-self:center!important;font-size:12px}
+#nx-sheet .nx-fp-act,#nx-root .nx-fp-act{min-height:36px;padding:0 14px;border-radius:16px;font-size:12.5px;font-weight:600;color:#d8fbf8;background:#37D6CF1a;border:1px solid #37D6CF4d;box-shadow:none}
+#nx-sheet .nx-fp-talk,#nx-root .nx-fp-talk{width:100%;min-height:46px;border-radius:23px;font-size:14px;font-weight:600;color:#e9fffd;background:linear-gradient(135deg,#37D6CF22,#9475F51c);border:1px solid #37D6CF45;box-shadow:0 10px 30px -16px #37D6CF77;padding:0 18px}
+#nx-sheet .nx-fp-did .link,#nx-root .nx-fp-did .link{background:none;border:0;padding:4px 2px;min-height:0;color:#9fd8d3;font-weight:600}
+.nx-fp-items li{align-items:flex-start}
+.nx-fp-items .tx .a{margin-top:9px;display:flex}
+.nx-fp-items .nx-whyb{align-self:flex-start!important;margin:-6px 0 0!important}

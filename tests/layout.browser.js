@@ -73,7 +73,7 @@ async function AUDIT(p, name, probs, OUT) {
     const scope = sheetOpen ? document.getElementById('nx-sheet-body') : document.querySelector('main');
     scope.querySelectorAll('.nx-whyb').forEach(e => {
       const s = getComputedStyle(e); if (s.display === 'none' || !e.offsetParent) return;
-      const b = e.getBoundingClientRect(), row = e.closest('.nx-wrow, .nx-brief li, .nx-cm, .nx-rvs .h, .nx-traj li');
+      const b = e.getBoundingClientRect(), row = e.closest('.nx-wrow, .nx-brief li, .nx-cm, .nx-rvs .h, .nx-traj li, .nx-fp-items li');
       const id = (row && row.textContent || '').trim().slice(0, 30);
       if (!row) { out.push('why not in a row: ' + e.parentElement.className); return; }
       const rb = row.getBoundingClientRect(), rs = getComputedStyle(row);

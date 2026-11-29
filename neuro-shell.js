@@ -116,7 +116,7 @@
   function renderHome() {
     root.innerHTML = card('nx-approvals', 'Waiting for you') + (isOwner() ? '' : '<section class="nx-card nx-start" id="nx-start" hidden></section>') + card('nx-brief', 'Your day', '<span class="nx-live"><i></i>Live</span>') + card('nx-commit', 'Commitments', '<span class="nx-tag" id="nx-cmtag">Freya keeps track</span>') +
       `<section class="nx-card nx-slcard" id="nx-slhome"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2><span class="nx-tag">On this phone</span></div><p class="nx-small" id="nx-slh-t">Freya listens while you sleep and shows you the patterns in the morning.</p><div class="nx-row2"><button id="nx-slh-go">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button><button class="ghost" id="nx-slh-last" hidden>Last night</button></div></section>` +
-      `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Doctor Strange view</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the strongest route on the evidence, and how sure it can be.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
+      `<section class="nx-card nx-futcta" id="nx-futures"><div class="nx-card-h"><h2>Futures</h2><span class="nx-tag" id="nx-futdue">Freya looks ahead</span></div><p class="nx-small">Facing a decision? Talk it through. Freya looks across the possible futures from your own data and shows you the strongest route on the evidence, and how sure it can be.</p><div class="nx-row2"><button id="nx-fut-talk">Talk it through</button><button class="ghost" id="nx-fut-open">Open Futures</button></div></section>` +
       card('nx-prio', 'Priorities today');
     $('nx-approvals').hidden = true;
     $('nx-slh-go').onclick = () => sleep.open(); loadSleepHome(); loadApprovals(); loadBrief(); loadCommitments(); loadPriorities(); if (!isOwner()) loadStart(); futuresDue(futDue); fetch('/api/futures?view=due', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && futuresDue(j.due)).catch(() => {});
@@ -174,7 +174,7 @@
   // Legacy entry (old run_futures results): everything now lives in the Futures section.
   function showFutures(r) { if (r && r.v === 2 && window.freyaFutures) return freyaFutures.showResult(r); setPage('futures'); }
   let futDue = 0;
-  function futuresDue(n) { futDue = +n || 0; const t = $('nx-futdue'); if (t) { t.textContent = futDue ? futDue + ' check-in' + (futDue > 1 ? 's' : '') + ' due' : 'Doctor Strange view'; t.classList.toggle('due', !!futDue); } }
+  function futuresDue(n) { futDue = +n || 0; const t = $('nx-futdue'); if (t) { t.textContent = futDue ? futDue + ' check-in' + (futDue > 1 ? 's' : '') + ' due' : 'Freya looks ahead'; t.classList.toggle('due', !!futDue); } }
   function showFuturesOld(r, quiet) {
     if (!quiet && page !== 'home') setPage('home');
     const out = $('nx-fout'); if (!out) return;
@@ -273,6 +273,7 @@
       $('nx-tp').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Building…'; body.classList.add('tooling'); try { await act('neuro_trainer_plan', { request: e.target.querySelector('input').value }); spacePhysical(el); } catch (x) { say(x.message); b.disabled = false; b.textContent = 'Try again'; } finally { body.classList.remove('tooling'); } };
       $('nx-body').onclick = () => openSec('body');
     } catch (e) { fail(el, e); }
+    planTop(el, 'physical');
     screenChanged();
   }
   async function spaceFinance(el) {
@@ -289,6 +290,7 @@
       $('nx-fin-full').onclick = () => { closeSheet(); if (typeof window.openMoney === 'function') openMoney(); else $('mbtn').click(); };
       $('nx-fin-fut').onclick = () => { go('futures'); };
     } catch (e) { fail(el, e); el.innerHTML += jib(); }
+    planTop(el, 'finance');
     screenChanged();
   }
   const jib = () => `<div class="nx-planned"><strong>Jibreel</strong><p>Future fund concept. Planned only: no trading, investing or moving money is built or allowed.</p></div>`;
@@ -314,7 +316,7 @@
   async function spaceMind(el) {
     const w = wisdomToday();
     el.innerHTML = (prefs.islamicMode ? `<blockquote class="nx-wis">${esc(w[0])}<cite>${esc(w[1])}</cite></blockquote>
-      <div class="nx-row2"><button id="nx-salah">Salah tracker</button><button class="ghost danger" id="nx-deen">Emergency deen</button></div>
+      <div class="nx-row2 nx-keep"><button id="nx-salah">Salah tracker</button><button class="ghost danger" id="nx-deen">Emergency deen</button></div>
       <p class="nx-k">Prayer times where you are</p><div id="nx-times"><button class="ghost" id="nx-here">Use my location</button></div>
       <p class="nx-small">Works anywhere in the world. Your tracker is evidence-only: Freya logs a prayer after seeing it, or from a masjid photo.</p>` : '') +
       `<p class="nx-k">Check in</p><div class="nx-row2"><button class="ghost" id="nx-checkin">Check in now</button><button class="ghost" id="nx-sleep">${sleep.on ? 'Stop Sleep Focus' : 'Sleep Focus'}</button></div>
@@ -340,6 +342,7 @@
     S('nx-checkin').onclick = () => { if (!prefs.learning.checkins && !prefs.learning.conversations) say('Check-in starts. Turn on learning in Settings if you want Freya to remember patterns.'); closeSheet(); window.freyaCheckin && freyaCheckin(); };
     S('nx-sleep').onclick = () => { sleep.on ? sleep.stop() : sleep.open(); };
     S('nx-mindsec').onclick = () => openSec('mind');
+    planTop(el, 'mind');
     screenChanged();
   }
   async function spaceConnect(el) {
@@ -355,6 +358,7 @@
     el.querySelector('#nx-cfile').onchange = async e => { const f = e.target.files[0]; if (f) { el.querySelector('#nx-ct').value = (await f.text()).slice(-30000); } };
     el.querySelector('#nx-cf').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button:last-child'); b.disabled = true; out.innerHTML = '<div class="nx-thinking"><i></i><p>Reading how you communicate…</p></div>'; body.classList.add('tooling'); try { show(await act('neuro_connect', { text: el.querySelector('#nx-ct').value, me: el.querySelector('#nx-cme').value })); el.querySelector('#nx-ct').value = ''; } catch (x) { fail(out, x); } finally { b.disabled = false; body.classList.remove('tooling'); } };
     el.querySelector('#nx-consec').onclick = () => openSec('connections');
+    planTop(el, 'connect');
     screenChanged();
   }
   async function spaceWork(el) {
@@ -373,6 +377,43 @@
     });
     commitList(el.querySelector('#nx-wcm'), { all: true });
     try { const d = await api('neuro=briefing'); const w = (d.items || []).filter(i => i.domain === 'work'); el.querySelector('#nx-wb').innerHTML = w.length ? `<ul class="nx-brief">${w.map(i => `<li><b>▤</b><div class="tx">${esc(i.text)}<small>${esc(i.evidence)}</small></div>${whyBtn(i.why, i.text, 'brief_work')}</li>`).join('')}</ul>` : '<p class="nx-empty">No work commitments found today. Connect Google (JSE) to see your calendar here.</p>'; } catch (e) { fail(el.querySelector('#nx-wb'), e); }
+    planTop(el, 'work');
+    screenChanged();
+  }
+
+
+  // ---------------- Freya runs the area: her plan first, manual controls tucked away ----------------
+  const MANUAL = { physical: 'Your week, logging and plan changes', finance: 'Full money breakdown', mind: 'Prayer times, Sleep Focus and more', connect: 'Share a chat or practise a scenario', work: 'All commitments and actions' };
+  const KEEP = { finance: '.nx-stats', mind: '.nx-wis, .nx-keep' };
+  function planTop(el, k) {
+    if (!el || el.querySelector(':scope > .nx-fplan')) return;
+    const keep = KEEP[k], det = document.createElement('details'); det.className = 'nx-manual';
+    det.innerHTML = `<summary><span>${esc(MANUAL[k] || 'Do it yourself')}</span><i aria-hidden="true">›</i></summary>`;
+    const box = document.createElement('div'); box.className = 'nx-manual-in'; det.appendChild(box);
+    [...el.childNodes].forEach(n => { if (n.nodeType === 1 && n.classList.contains('nx-lead')) return n.remove(); if (keep && n.nodeType === 1 && n.matches(keep)) return; box.appendChild(n); });
+    const card = document.createElement('section'); card.className = 'nx-fplan'; card.setAttribute('aria-live', 'polite');
+    card.innerHTML = '<p class="nx-fp-k"><i aria-hidden="true"></i>Freya</p><p class="nx-fp-line nx-shimmer">Looking across your day…</p>';
+    el.prepend(card); if (box.childNodes.length) el.appendChild(det);
+    fillPlan(card, k);
+  }
+  async function fillPlan(card, k) {
+    let d; try { d = await api('neuro=area&k=' + k); } catch (e) { d = null; }
+    if (!d || !d.ok) { card.querySelector('.nx-fp-line').textContent = 'Ask me anything about this area.'; card.querySelector('.nx-fp-line').classList.remove('nx-shimmer'); return; }
+    const acts = [];
+    const btn = (a, i) => { if (!a) return ''; acts[i] = a; return `<button class="nx-fp-act" data-fa="${i}">${esc(a.label)}</button>`; };
+    card.innerHTML = `<p class="nx-fp-k"><i aria-hidden="true"></i>Freya${(d.shared_from || []).length ? `<small>using ${esc(d.shared_from.join(' · '))}</small>` : ''}</p><p class="nx-fp-line">${esc(d.line)}</p>
+      ${(d.did || []).map(x => `<div class="nx-fp-did"><b aria-hidden="true">✓</b><span>${esc(x.text)}</span>${x.undo ? `<button class="link" data-undo="${esc(x.undo)}">Undo</button>` : ''}</div>`).join('')}
+      ${(d.items || []).length ? `<ul class="nx-fp-items">${d.items.slice(0, 5).map((x, i) => `<li class="lv-${esc(x.level || 'info')}"><div class="tx"><span>${esc(x.text)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.act ? `<div class="a">${btn(x.act, i)}</div>` : ''}</div>${whyBtn(x.why, x.text, 'area_' + k)}</li>`).join('')}</ul>` : ''}
+      <button class="nx-fp-talk" data-ft="1">Talk it through with Freya</button>`;
+    card.querySelectorAll('[data-fa]').forEach(b => b.onclick = async () => {
+      const a = acts[+b.dataset.fa];
+      if (a.type === 'cue') { closeSheet(); return window.freyaCue && freyaCue(a.cue); }
+      if (a.type === 'practice') { closeSheet(); return window.freyaStartSpecial && freyaStartSpecial({ mode: 'practice', scenario: a.scenario }); }
+      if (a.type === 'checkin') { closeSheet(); return window.freyaCheckin && freyaCheckin(); }
+      if (a.type === 'routine') { b.disabled = true; try { const r = await act('area_act', { kind: a.kind, params: a.params, why: 'Tapped on Freya\'s ' + k + ' plan' }); say(r.ok ? 'Done · you can undo it' : (r.error || 'Not done')); refresh(k); } catch (e) { say(e.message); b.disabled = false; } }
+    });
+    card.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => { try { await act('area_act', { kind: b.dataset.undo, params: {} }); say('Put back'); refresh(k); } catch (e) { say(e.message); } });
+    card.querySelector('[data-ft]').onclick = () => { closeSheet(); window.freyaCue && freyaCue(`He opened ${k} and wants you to take it from here. Your plan for it: "${String(d.line).replace(/"/g, "'")}". Items: ${(d.items || []).slice(0, 4).map(x => x.text).join(' | ').replace(/"/g, "'")}. Lead with the single most useful step in one or two sentences, then ask if he wants you to do it.`); };
     screenChanged();
   }
 
@@ -490,9 +531,9 @@
 
   // ---------------- vault ----------------
   function renderVault() {
-    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Documents and receipts</button>`;
+    root.innerHTML = '<section class="nx-fplan nx-fplan-v" id="nx-fpv"><p class="nx-fp-k"><i aria-hidden="true"></i>Freya</p><p class="nx-fp-line nx-shimmer">Reviewing your week…</p></section>' + card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Documents and receipts</button>`;
     $('nx-vaultsec').onclick = () => openSec('vault');
-    loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
+    fillPlan($('nx-fpv'), 'vault'); loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
   }
   async function loadTraj() {
     const el = cb('nx-traj'); if (!el) return;

@@ -154,6 +154,16 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(fg.checkins && fg.checkins.length === 1 && fg.checkins[0].status === 'on_track', 'futures: spoken check-in stored against the prediction', JSON.stringify(fg.checkins));
 
 
+  // ---------- Phase 2: Freya runs the life areas (real server, the invitee's own records) ----------
+  await tp.click('#n-nav [data-page="life"]'); await tp.waitForTimeout(800);
+  await tp.click('[data-space="physical"]'); await tp.waitForFunction(() => { const l = document.querySelector('#nx-sheet .nx-fp-line'); return l && !/Looking across/.test(l.textContent); }, null, { timeout: 8000 }).catch(() => {});
+  const fpl = await tp.textContent('#nx-sheet .nx-fp-line').catch(() => '');
+  ok(fpl.length > 15 && !/Looking across|Ask me anything/.test(fpl) && await tp.evaluate(() => !!document.querySelector('#nx-sheet details.nx-manual:not([open])')), 'areas: Freya\'s plan leads Physical from the real endpoint; manual controls tucked away', fpl);
+  await tp.evaluate(() => document.getElementById('nx-sheet-back').click()); await tp.waitForTimeout(300);
+  await tp.click('#n-nav [data-page="vault"]'); await tp.waitForTimeout(1500);
+  const vpl = await tp.textContent('#nx-fpv .nx-fp-line').catch(() => '');
+  ok(vpl.length > 15 && !/Reviewing/.test(vpl) && !/Eesah|OWNER/.test(vpl), 'areas: Vault accountability from their own commitments', vpl);
+
   // ---------- iOS audio path (WebKit) ----------
   if (which === 'webkit') {
     const a = await tp.evaluate(async () => {

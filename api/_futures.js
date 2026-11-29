@@ -1,4 +1,4 @@
-// FUTURES: the Doctor Strange decision engine. He states a decision; Freya gathers what his own data says (every fact
+// FUTURES: the decision engine. He states a decision; Freya gathers what his own data says (every fact
 // numbered and tagged with where it came from), asks the sharp questions the data can't answer, scans the possible routes,
 // narrows to the strongest 3-5, and runs a seeded Monte Carlo on each (futures-model.js, same maths as the live sliders).
 // Honesty rules enforced here, not just asked for: a "fact" must cite a real fact id from his data or it is downgraded
@@ -206,7 +206,7 @@ function bankChecks(money, routes, timeline) {
   }
   return { runs, checks };
 }
-const analysisPrompt = (question, facts, missing) => `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
+const analysisPrompt = (question, facts, missing) => `You are Freya's FUTURES engine. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
 RULES: Never present a simulated outcome as a prediction or guarantee; say "on the evidence" and give ranges, not false precision. If his expectations look unrealistic against his data, say so plainly. In "missing", name the information that would most change the answer, and in the verdict "why" name the 1-2 variables the outcome is most sensitive to. A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
 DECISION: ${question}
 HIS DATA (numbered facts):

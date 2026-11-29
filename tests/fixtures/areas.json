@@ -1,0 +1,22 @@
+{
+  "physical": { "ok": true, "area": "physical", "line": "You slept 5.2h. I'd go lighter today.", "shared_from": ["Sleep"], "did": [],
+    "items": [
+      { "level": "info", "text": "Today: Full body strength · 40 min", "why": { "reason": "From your training plan for Sat.", "sources": [{ "label": "Training plan" }] } },
+      { "level": "warn", "text": "Short night (5.2h). I'd swap Full body strength for a 25-minute walk and mobility today.", "why": { "reason": "Hard training on poor sleep recovers badly.", "sources": [{ "label": "Sleep Focus: 5.2h, 70% quiet" }] }, "act": { "type": "routine", "kind": "plan_tune", "label": "Swap it", "params": { "focus": "Recovery walk + mobility", "minutes": "25", "reason": "you slept 5.2h" } } },
+      { "level": "info", "text": "Nutrition: 140g protein a day" } ] },
+  "physical_tuned": { "ok": true, "area": "physical", "line": "I've eased today's training after your short night.", "shared_from": ["Sleep"],
+    "did": [{ "text": "Swapped today to Recovery walk + mobility (25 min) because you slept 5.2h.", "undo": "plan_untune" }],
+    "items": [{ "level": "good", "text": "Today: Recovery walk + mobility · 25 min" }] },
+  "finance": { "ok": true, "area": "finance", "line": "You're running £60 ahead of your usual spending. Here's where it can come back.", "shared_from": ["Futures"], "did": [],
+    "items": [{ "level": "warn", "text": "£60 ahead of your usual spending pace this month.", "why": { "reason": "Spent so far vs usual.", "sources": [{ "label": "Bank (read-only)" }] } },
+      { "level": "good", "text": "Opportunity: Cut takeaways by half, about £45/month.", "act": { "type": "cue", "label": "Plan it", "cue": "Help him act on this saving." } }] },
+  "work": { "ok": true, "area": "work", "line": "1 thing is overdue. Start with \"Send the board pack\".", "shared_from": ["Sleep", "Commitments"], "did": [],
+    "items": [{ "level": "risk", "text": "1. Send the board pack", "sub": "Overdue" }, { "level": "info", "text": "2. Call Jay", "sub": "Due Mon 10:00" }, { "level": "info", "text": "After a short night, keep today to these three." }] },
+  "connect": { "ok": true, "area": "connect", "line": "You owe Mum a reply. I can draft it; you press send.", "shared_from": ["Commitments"], "did": [],
+    "items": [{ "level": "warn", "text": "Mum: ring her back about Sunday", "act": { "type": "cue", "label": "Draft it", "cue": "Draft a short message to Mum. Show it with propose_action. Never send anything." } },
+      { "level": "info", "text": "Practise: Setting a boundary", "act": { "type": "practice", "label": "Practise", "scenario": "Setting a boundary" } }] },
+  "mind": { "ok": true, "area": "mind", "line": "Short night. Go easy today; I have lightened what I can.", "shared_from": ["Sleep", "Commitments"], "did": [],
+    "items": [{ "level": "warn", "text": "Last night: 5.2h, 70% quiet." }, { "level": "info", "text": "Salah: your tracker stays evidence-only. I log a prayer only when I see it." }, { "level": "info", "text": "Two-minute check-in with me.", "act": { "type": "checkin", "label": "Check in" } }] },
+  "vault": { "ok": true, "area": "vault", "line": "Good week so far: 4 kept, 1 missed. Keep the streak honest.", "shared_from": ["Commitments", "Futures"], "did": [],
+    "items": [{ "level": "good", "text": "This week: 4 commitments kept, 1 missed." }, { "level": "info", "text": "Futures: \"Freelance on the side\" · last check-in: on track." }] }
+}

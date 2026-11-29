@@ -1,4 +1,4 @@
-// FUTURES: the standalone Doctor Strange section. Talk (or type) a decision, Freya asks the sharp questions, scans the
+// FUTURES: the standalone section, led by Freya. She gathers what she needs, asks only what is missing, scans the
 // possible routes, narrows to the strongest and presents them as a narrated deck: evidence per claim (fact / assumption /
 // opinion / general, with sources), what-if levers that re-run the same Monte Carlo live, a verdict, and tracking.
 (() => {

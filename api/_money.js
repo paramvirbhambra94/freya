@@ -306,7 +306,7 @@ function spending(d, period = 'this_month', category) {
     top_merchants: Object.entries(byMerch).map(([m, v]) => ({ merchant: m, spent: r2(v) })).sort((a, b) => b.spent - a.spent).slice(0, 8) };
 }
 
-// ---------- Monte Carlo ("Doctor Strange") ----------
+// ---------- Monte Carlo ----------
 // Bootstraps whole historical months (keeping real income timing and spending mix), with recent months weighted more,
 // applies the scenario, and simulates daily balances. 10,000 futures by default.
 function buildBlocks(d, sc = {}) {
