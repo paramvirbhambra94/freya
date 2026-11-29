@@ -119,24 +119,40 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(g === 403 && m === 403, 'invitee: Google and money APIs refused (403)', g + ' ' + m);
 
   // ---------- Futures section on the invitee's own account (real server + Postgres; Gemini stubbed) ----------
-  await tp.click('#n-nav [data-page="futures"]'); await tp.waitForTimeout(1200);
-  ok(await visible(tp, '#fx-form') && /0/.test(await tp.textContent('#fx-count')), 'futures: own section opens; counter starts from their own runs (0)', await tp.textContent('#fx-count'));
-  await tp.fill('#fx-q', 'Should I start a side business?'); await tp.evaluate(() => document.getElementById('fx-form').requestSubmit());
-  await tp.waitForSelector('#fx-cf', { timeout: 15000 }); await tp.fill('#fx-cf [data-i="0"]', '10 hours'); await tp.evaluate(() => document.getElementById('fx-cf').requestSubmit());
+  await tp.evaluate(() => sessionStorage.setItem('fx-noauto', '1')); // voice itself is covered by the mock suite; here: the real endpoints
+  await tp.click('#n-nav [data-page="futures"]'); await tp.waitForTimeout(1500);
+  ok(/0/.test(await tp.textContent('#fx-count')) && !(await tp.$('#fx-body textarea, #fx-body input[type=range]')), 'futures: own section opens, nothing to fill in; counter starts from their own runs (0)', await tp.textContent('#fx-count'));
+  await tp.waitForFunction(() => /Hi E2E/.test((document.getElementById('fx-line') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  ok(/Hi E2E/.test(await tp.textContent('#fx-line')) && !/Eesah|Paramvir/.test(await tp.textContent('#fx-line')), 'futures: Freya opens with their own name (real opener)', await tp.textContent('#fx-line'));
+  const T = (n, a) => tp.evaluate(([n, a]) => window.freyaFutures.tool(n, a), [n, a]);
+  const pr = JSON.parse(await T('futures_prepare', { question: 'Should I start a side business?' }));
+  ok(await visible(tp, '.fx-gather') && (pr.questions || []).length >= 1, 'futures: Freya gathers (read-only view)', pr);
+  // thin data on a fresh account: qualitative, no invented numbers, counter untouched
+  await T('futures_build', { question: 'Should I learn to paint?', answers: [] });
+  await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {}); await tp.waitForTimeout(500);
+  const qtxt = await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].map(s => s.textContent).join(' '));
+  ok(/Qualitative/.test(qtxt) && !/\d+(\.\d+)?\s*%|of simulated runs|[\d,]+ futures simulated/.test(qtxt), 'futures: thin data gives a qualitative read with no percentages or run counts', (qtxt.match(/.{30}(\d+%|simulated).{30}/) || [''])[0]);
+  const fl0 = await tp.evaluate(() => fetch('/api/futures').then(r => r.json()));
+  ok(fl0.lifetime_simulated === 0, 'futures: qualitative future adds no runs to the counter', fl0.lifetime_simulated);
+  await T('futures_build', { question: 'Should I start a side business?', answers: [{ q: 'Hours?', a: '10 hours' }, { q: 'Saved?', a: '£2,000' }, { q: 'Rate?', a: '£30 an hour' }] });
   await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {});
   const nsl = await tp.$$eval('#fx-track > .fx-slide', s => s.length).catch(() => 0);
-  ok(nsl === 9, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes, compare, evidence, levers, verdict)', nsl);
+  ok(nsl === 9, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes, compare, evidence, what-if, verdict)', nsl);
+  ok(!(await tp.$('#fx-track input')), 'futures: no sliders or radios in the deck');
   ok(await tp.$$eval('.fx-claim.assumption', c => c.some(x => /TEST unsourced fact/.test(x.textContent) && /Not backed/.test(x.textContent))), 'futures: an uncited "fact" is shown as an assumption');
-  await tp.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 30; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await tp.waitForTimeout(800);
-  ok((await tp.textContent('#fx-explain')).length > 10, 'futures: sliders re-run the simulation in WebKit');
+  const lv = JSON.parse(await T('futures_lever', { lever: 'hours_per_week', value: 30 }));
+  ok(lv.futures_simulated_now > 0, 'futures: what-if re-runs the simulation', lv);
   await tp.evaluate(() => { const g = document.querySelectorAll('.fx-prog [data-go]'); g[g.length - 1].click(); }); await tp.waitForTimeout(500);
-  ok(await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1), 'futures: only the active slide is shown (WebKit)');
-  await tp.click('#fx-savebtn'); await tp.waitForTimeout(1200); ok(await visible(tp, '.fx-tracking'), 'futures: saved and tracking');
+  ok(await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1), 'futures: only the active slide is shown');
+  const sv = JSON.parse(await T('futures_save', {})); await tp.waitForTimeout(800);
+  ok(sv.saved && await visible(tp, '.fx-tracking'), 'futures: saved by Freya and tracking', sv);
+  ok((sv.steps_created_with_reminders || []).length === 3, 'futures: agreed route became 3 tracked commitments with reminders', sv.steps_created_with_reminders);
   const fl = await tp.evaluate(() => fetch('/api/futures').then(r => r.json()));
-  ok(fl.items.length === 1 && fl.items[0].saved && fl.lifetime_simulated === 6000 && !/OWNER_/.test(JSON.stringify(fl)), 'futures: list holds only their own saved future, with real run count', JSON.stringify(fl).slice(0, 200));
-  await tp.click('#fx-ck2'); await tp.waitForTimeout(400); await tp.click('.fx-sheet-in > button'); await tp.waitForTimeout(1000);
-  const fg = await tp.evaluate(id => fetch('/api/futures?view=get&id=' + id).then(r => r.json()), fl.items[0].id);
-  ok(fg.checkins && fg.checkins.length === 1 && fg.checkins[0].status === 'on_track', 'futures: weekly check-in stored against the prediction', JSON.stringify(fg.checkins));
+  ok(fl.items.length === 2 && fl.items.filter(i => i.saved).length === 1 && fl.lifetime_simulated === 6000 && !/OWNER_/.test(JSON.stringify(fl)), 'futures: list holds only their own saved future, with real run count', JSON.stringify(fl).slice(0, 200));
+  await T('futures_checkin', { status: 'on_track', note: 'going fine' });
+  const fg = await tp.evaluate(id => fetch('/api/futures?view=get&id=' + id).then(r => r.json()), fl.items.find(i => i.saved).id);
+  ok(fg.checkins && fg.checkins.length === 1 && fg.checkins[0].status === 'on_track', 'futures: spoken check-in stored against the prediction', JSON.stringify(fg.checkins));
+
 
   // ---------- iOS audio path (WebKit) ----------
   if (which === 'webkit') {

@@ -9,6 +9,7 @@ module.exports = withUser(async (req, res) => {
     if (req.method === 'GET') {
       const q = req.query || {};
       if (q.view === 'due') { const rows = await F.dueSummary(); return res.status(200).json({ due: rows.length, items: rows.map(r => ({ id: r.id, question: r.question, chosen: r.chosen, next_checkin: r.next_checkin })) }); }
+      if (q.view === 'opener') return res.status(200).json(await F.opener());
       if (q.view === 'get') { const r = await F.get(q.id); return res.status(r.ok ? 200 : 404).json(r); }
       return res.status(200).json(await F.list());
     }

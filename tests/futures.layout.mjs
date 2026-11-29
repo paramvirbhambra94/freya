@@ -132,10 +132,11 @@ async function audit(name) {
 const go = async pg => { await p.evaluate(pg => (pg === 'settings' ? document.getElementById('n-settings') : document.querySelector(`#n-nav [data-page=${pg}]`)).click(), pg); await p.waitForTimeout(700); };
 for (const pg of ['home', 'chat', 'futures', 'life', 'vault', 'settings']) { await go(pg); await audit(pg); }
 // ---- Futures: home, questions, every deck slide, check-in sheet ----
+await p.evaluate(() => sessionStorage.setItem('fx-noauto', '1'));
 await go('futures'); await p.waitForTimeout(1500); await audit('futures-home');
-await p.fill('#fx-q', 'Should I go freelance or stay employed?'); await p.evaluate(() => document.getElementById('fx-form').requestSubmit());
-await p.waitForSelector('#fx-cf', { timeout: 5000 }); await audit('futures-clarify');
-await p.evaluate(() => document.getElementById('fx-cf').requestSubmit()); await p.waitForSelector('#fx-track', { timeout: 8000 });
+const T = (n, a) => p.evaluate(([n, a]) => window.freyaFutures.tool(n, a), [n, a]);
+await T('futures_prepare', { question: 'Should I go freelance or stay employed?' }); await p.waitForSelector('.fx-gather', { timeout: 5000 }); await audit('futures-clarify');
+await T('futures_build', { question: 'Should I go freelance or stay employed?', answers: [] }); await p.waitForSelector('#fx-track', { timeout: 8000 });
 const nS = await p.$$eval('#fx-track > .fx-slide', s => s.length);
 for (let i = 0; i < nS; i++) {
   await p.evaluate(i => document.querySelector(`.fx-prog [data-go="${i}"]`).click(), i); await p.waitForTimeout(700);
@@ -151,8 +152,7 @@ for (let i = 0; i < nS; i++) {
   if (!pin.pinned || !pin.ctlClear) console.log('✘ pin slide ' + i, JSON.stringify(pin));
   if (!pin.pinned) probs.push('futures-slide-' + i + ': progress bar not pinned'); if (!pin.ctlClear) probs.push('futures-slide-' + i + ': controls under nav');
 }
-await p.click('#fx-savebtn'); await p.waitForTimeout(800); await audit('futures-saved');
-await p.click('#fx-ck2, #fx-ck'); await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/${tag}-futures-checkin-sheet.png` }); await audit('futures-checkin'); await p.evaluate(() => document.querySelector('.fx-sheet [data-x]').click());
+await T('futures_save', {}); await p.waitForTimeout(800); await audit('futures-saved');
 await p.click('#fx-back'); await p.waitForTimeout(900); await audit('futures-home-due');
 await go('life');
 const spaces = await p.$$eval('[data-space]', a => a.map(b => b.dataset.space));

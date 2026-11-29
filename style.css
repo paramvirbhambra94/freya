@@ -1179,3 +1179,54 @@ body:not(.mini)[data-neuro-page=chat] .stage{width:clamp(220px,min(74vw,40dvh),3
 #nx-root .nx-aware .nx-aw{max-width:none}#nx-root .nx-aware .nx-aw span{display:block;width:100%;text-align:left}
 .nx-aw.watch,.nx-aw.high{border-color:#ffc86b55}
 .fx-kv{list-style:none;padding:0;margin:0 0 6px;display:grid;gap:6px}.fx-kv li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:10px 12px;border-radius:12px;background:#0f1a2b;border:1px solid #1d2c44;font-size:14px}.fx-kv li span{color:var(--sil,#8fa3bf);font-size:13px}
+/* ---- Futures, Freya-led (v30): her line, suggestion chips, slim live bar, gather, qualitative ---- */
+.fx-hero{height:268px}
+body[data-fx=home] .fx-title{margin-top:-18px!important}
+.fx-ask.fx-lead-by{display:flex;flex-direction:column;align-items:center;text-align:center;padding:6px 6px 0;margin-top:18px}
+.fx-freya{margin:0;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:340px;animation:fx-rise .7s .15s both cubic-bezier(.2,.8,.2,1)}
+.fx-freya b{font-size:10.5px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;color:#37D6CF;display:inline-flex;align-items:center;gap:8px}
+.fx-freya b:before,.fx-freya b:after{content:"";width:18px;height:1px;background:linear-gradient(90deg,transparent,#37D6CF88)}
+.fx-freya b:after{transform:scaleX(-1)}
+.fx-freya span{font-size:19px;line-height:1.45;font-weight:400;letter-spacing:-.012em;color:#e6eef6;text-wrap:balance}
+.fx-sugg{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:20px 0 0;animation:fx-rise .7s .3s both cubic-bezier(.2,.8,.2,1)}
+.fx-sugg button{min-height:36px;padding:0 15px;border-radius:18px;font-size:13px;font-weight:500;color:#cfe9ee;background:#37D6CF0f;border:1px solid #37D6CF33;box-shadow:none;transition:background .2s,border-color .2s,transform .15s}
+.fx-sugg button:active{transform:scale(.97);background:#37D6CF22}
+.fx-ask.fx-lead-by .fx-primary{width:100%;max-width:360px;margin-top:26px}
+.fx-ask.fx-lead-by .fx-primary[hidden]{display:none}
+.fx-ask.fx-lead-by>.fx-small{max-width:320px;margin:16px 0 0;font-size:12.5px;line-height:1.5;color:#8fa3b8}
+.fx-kbd{margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
+.fx-kbd .link{font-size:12.5px;color:#7f97ad;opacity:.85;letter-spacing:.01em}
+.fx-kbd form{width:100%;max-width:360px}.fx-kbd form[hidden]{display:none}
+.fx-kbd input{width:100%;min-height:44px;border-radius:22px;padding:0 16px;font-size:14px;background:#0b1522;border:1px solid #26374a;color:var(--ice)}
+/* slim live bar: Freya is present, not a widget */
+.fx-voice{grid-template-areas:"dot s end";padding:7px 8px 7px 16px;border-radius:24px;background:linear-gradient(135deg,#0e2730e8,#161a36e8);border:1px solid #37D6CF40;box-shadow:0 8px 30px -14px #37D6CF66;margin:4px 2px 0}
+.fx-voice #fx-vs{font-size:13px;letter-spacing:.01em;color:#bfeee9}
+.fx-voice #fx-vend{min-height:32px;padding:0 14px;border-radius:16px;font-size:12.5px;background:#ffffff0d;border:1px solid #ffffff1f}
+.fx-voice[data-state=speaking]{border-color:#9475F566;box-shadow:0 8px 30px -12px #9475F577}
+.fx-voice[data-state=speaking] .fx-dot{background:#a48bff;box-shadow:0 0 12px #a48bff}
+/* gather */
+.fx-gather{position:relative;padding-top:18px}
+.fx-gather .fx-gback{position:static;align-self:flex-start;display:inline-block;margin:0 0 10px;font-size:13px;color:#7fb8c0;text-align:left}
+.fx-gather h2{font-size:22px;line-height:1.25;letter-spacing:-.02em;margin:6px 0 18px}
+.fx-gather .fx-known{margin-top:14px}
+.fx-gather .fx-known.asking{border-left-color:#9475F577}
+.fx-gather .fx-known.asking li{color:#ece6ff}
+.fx-gather .fx-miss{margin-top:16px;font-size:12.5px;color:#d9b77a;opacity:.9}
+.fx-gather .fx-kbd{align-items:flex-start}
+/* qualitative mode */
+.fx-qual{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:#c3b4ff;background:#9475F51a;border:1px solid #9475F540;border-radius:12px;padding:4px 10px;margin:0 0 10px}
+.fx-tiles.q>div b,.fx-cmp.q td b{font-size:15px;letter-spacing:-.01em}
+.fx-live-st{display:flex;flex-direction:column;gap:6px;margin:10px 0 0}
+.fx-st-l{list-style:none;margin:4px 0 0;padding:0}
+.fx-st-l li{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:#9fb2c4;padding:10px 0;border-bottom:1px solid #ffffff10}
+.fx-st-l li:last-child{border-bottom:0}.fx-st-l b{color:var(--ice);font-weight:600;text-align:right}
+.fx-go{margin-top:10px}
+@media (prefers-reduced-motion:reduce){.fx-freya,.fx-sugg{animation:none}}
+.fx-voice{margin-top:16px}
+.fx-gather{gap:0!important}
+.fx-gather .fx-k{margin:0}
+.fx-gather h2{margin:8px 0 6px}
+.fx-gather .fx-small{margin:8px 0 0}
+.fx-slide .fx-win>.fx-k{display:none}
+.fx-stat .fx-qual{margin:0 0 0 2px;vertical-align:1px}
+.fx-ask.fx-lead-by{margin-top:0;padding-top:0}

@@ -572,7 +572,7 @@ async function connect(isReconnect) {
     sock.send(JSON.stringify({ realtimeInput: { text: '(Cue: speaking practice started. Begin as described, in one short line.)' } })); setBusy(true);
   } else if (mode === 'futures') {
     const sp = window.freyaSpecial || {};
-    sock.send(JSON.stringify({ realtimeInput: { text: '(Cue, not his words: Futures mode started. ' + (sp.present ? sp.present : sp.q ? 'Begin at step 2 now: call futures_prepare with his decision.' : 'Ask him in one short line what decision he is facing.') + ')' } })); setBusy(true);
+    sock.send(JSON.stringify({ realtimeInput: { text: '(Cue, not his words: Futures mode started. ' + (sp.present ? sp.present : sp.checkin ? 'Open with the check-in: ask briefly how the saved future is going, then call futures_checkin.' : sp.q ? 'Begin at step 2 now: call futures_prepare with his decision.' : 'Open proactively now as in step 1: greet them by name and suggest what to explore, in two short sentences.') + ')' } })); setBusy(true);
   } else if (checkinPending) {
     checkinPending = false; history.replaceState(null, '', '/');
     sock.send(JSON.stringify({ realtimeInput: { text: '(Cue: ' + ME() + ' opened his evening check-in. In a soft, short way ask about his energy, mood, one win and what is on his mind, one question at a time. Listen more than you talk. If learning is on and something is clearly supported by what he says, note it with note_observation.)' } })); setBusy(true);

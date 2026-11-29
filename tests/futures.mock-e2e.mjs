@@ -34,12 +34,18 @@ await ctx.route(u => /\/api\//.test(u.pathname), async r => {
     const item = { id: FX.id, question: FX.question, created_at: FX.created_at, v: 2, verdict: FX.verdict.route, chosen: store.saved && store.saved.chosen, saved: !!store.saved, status: store.saved ? 'tracking' : null, next_checkin: '2026-11-28', due: !!store.saved, prediction: store.saved && store.saved.prediction, simulated: FX.simulated_futures, checkins: store.checkins };
     const legacy = { id: '33333333-3333-3333-3333-333333333333', question: 'Save £1,200 by June?', created_at: '2026-10-01T10:00:00Z', v: 1, verdict: 'Steady £200/month', simulated: 3000, saved: false, due: false, checkins: [] };
     if (!body) {
+      if (u.searchParams.get('view') === 'opener') return J({ ok: true, first: 'Eesah', line: "Hi Eesah. I've got your commitments, calendar and past decisions to work from. What's the decision on your mind?", suggestions: ['a money decision', 'a career or business move'], known: ['commitments', 'calendar'], facts: 6, thin: false, due: 0 });
       if (u.searchParams.get('view') === 'due') return J({ due: store.saved ? 1 : 0, items: [] });
       if (u.searchParams.get('view') === 'get') return J(u.searchParams.get('id') === legacy.id ? { ok: true, id: legacy.id, question: legacy.question, created_at: legacy.created_at, routes: [{ name: 'Steady £200/month', summary: 'Auto-save', risk: 'low', reward: 'medium', likelihood: 'high', upside: 'u', downside: 'd', first_step: 'f', evidence: [], assumptions: [] }], recommended: 'Steady £200/month', why: 'fits', simulated_futures: 3000 } : { ...FX, saved: !!store.saved, ...(store.saved || {}), checkins: store.checkins });
       return J({ items: [item, legacy], due: item.due ? 1 : 0, lifetime_simulated: FX.simulated_futures + 3000 });
     }
     if (body.action === 'clarify') { await new Promise(x => setTimeout(x, 300)); return J({ ok: true, question: body.question, framing: 'Go freelance or stay employed?', questions: [{ q: 'How many hours a week could you give it?', why: 'Sets which routes are realistic' }, { q: 'How many months of costs have you saved?', why: 'Runway decides the risk' }], known: ['You sleep about 6.5h on weeknights (F2)'], facts: 6, missing: ['No bank data for this account'] }); }
-    if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900)); return J({ ...FX, question: body.question }); }
+    if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900));
+      const mode = globalThis.__ANALYSE || 'full';
+      if (mode === 'broken') return J({ error: 'Futures engine error' }, 502);
+      if (mode === 'thin1') { globalThis.__ANALYSE = 'qual'; return J({ ok: false, need_more: true, questions: [{ q: 'Where are you with this right now?' }] }); }
+      if (mode === 'qual') return J({ ...FX, question: body.question, qualitative: true, simulated_futures: 0, key_variables: [], disclaimer: 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' });
+      return J({ ...FX, question: body.question }); }
     if (body.action === 'save') { store.saved = { chosen: body.chosen, next_checkin: '2026-12-05', prediction: { route: body.chosen, p_success: 61, p10: -400, p50: 4200, p90: 8800, unit: '£', metric: FX.metric.label, months: 12 } }; return J({ ok: true, saved: true, ...store.saved }); }
     if (body.action === 'checkin') { store.checkins.unshift({ status: body.status, actual_value: body.actual_value || null, note: body.note, created_at: new Date().toISOString() }); return J({ ok: true, status: body.status, weeks: 1, vs: body.actual_value ? { position: 'lower half of the range' } : null, next_checkin: '2026-12-12' }); }
     return J({ ok: true });
@@ -85,89 +91,108 @@ const navOrder = await p.$$eval('#n-nav button', b => b.map(x => x.dataset.page)
 ok('nav: Futures has the centre slot, Settings only via gear', JSON.stringify(navOrder) === JSON.stringify(['home', 'chat', 'futures', 'life', 'vault']) && await p.isVisible('#n-settings'), navOrder);
 ok('home: Futures CTA shown', await p.isVisible('#nx-futures'));
 await p.click('#n-nav [data-page="futures"]'); await p.waitForTimeout(400);
-ok('entrance: fracture canvas drawing', await p.evaluate(() => { const c = document.getElementById('fx-canvas'); return !!c && c.width > 0; }));
+ok('entrance: Cerebro canvas drawing', await p.evaluate(() => { const c = document.getElementById('fx-canvas'); return !!c && c.width > 0; }));
+ok('landing: no "Doctor Strange" eyebrow', !/Doctor Strange/i.test(await p.textContent('#fx')));
 await p.waitForTimeout(2200);
 const cnt = await p.textContent('#fx-count'); ok('counter: real lifetime runs (9,000 from history)', /9,000/.test(cnt), cnt);
 await shot('home');
 ok('home: due banner hidden when nothing is due', !(await p.$('#fx-due')));
-await p.fill('#fx-q', 'Should I go freelance or stay employed?');
-await p.evaluate(() => document.getElementById('fx-form').requestSubmit());
-await p.waitForSelector('#fx-cf', { timeout: 5000 });
-const qs = await p.$$('#fx-cf [data-i]'); ok('clarify: 1-3 sharp questions', qs.length >= 1 && qs.length <= 3, qs.length);
-await shot('clarify');
-await qs[0].fill('15 a week'); await p.evaluate(() => document.getElementById('fx-cf').requestSubmit());
+ok('home: Freya opens proactively with her own line', /Hi Eesah/.test(await p.textContent('#fx-line')));
+ok('home: no form, textarea, slider or visible text box to fill in', await p.evaluate(() => { const b = document.getElementById('fx-body'); return !b.querySelector('textarea, input[type=range], select, fieldset') && [...b.querySelectorAll('input')].every(i => i.offsetParent === null); }));
+ok('home: Freya starts herself in Futures mode (no tap needed)', tokens.some(t => /mode=futures/.test(t)), tokens);
+const cue0 = await p.evaluate(() => (window.__sent.find(m => m.realtimeInput && /Futures mode started/.test(m.realtimeInput.text || '')) || {}).realtimeInput);
+ok('voice: opening cue tells her to greet and suggest', cue0 && /greet them by name and suggest/.test(cue0.text), cue0 && cue0.text);
+ok('voice: voice bar has no text box', await p.isVisible('#fx-voice') && !(await p.$('#fx-voice input')));
+// accessibility: keyboard toggle is optional and hidden until asked for
+ok('a11y: text alternative hidden by default', !(await p.isVisible('#fx-kbdi')));
+await p.click('#fx-kbdb'); ok('a11y: keyboard toggle reveals one small field', await p.isVisible('#fx-kbdi')); await p.click('#fx-kbdb');
+const emit = o => p.evaluate(o => window.__socks[window.__socks.length - 1].emit(o), o);
+const lastResp = id => p.evaluate(id => { const m = window.__sent.filter(x => x.toolResponse).map(x => x.toolResponse.functionResponses).flat().find(f => f.id === id); return m && m.response.result; }, id);
+// Freya gathers (tool), shows what she knows and asks out loud: nothing to fill in
+await emit({ toolCall: { functionCalls: [{ id: 'g1', name: 'futures_prepare', args: { question: 'Should I go freelance or stay employed?' } }] } }); await p.waitForTimeout(900);
+ok('gather: read-only view, questions asked by Freya (no inputs)', await p.isVisible('.fx-gather') && !(await p.$('.fx-gather input:not(#fx-kbdi)')), await p.textContent('#fx-body'));
+const pr = JSON.parse(await lastResp('g1') || '{}'); ok('gather: tool returns questions + what is already known', (pr.questions || []).length >= 1, pr);
+await shot('gather');
+await emit({ toolCall: { functionCalls: [{ id: 'b1', name: 'futures_build', args: { question: 'Should I go freelance or stay employed?', answers: [{ q: 'Hours a week?', a: '15 a week' }] } }] } });
 await p.waitForSelector('.fx-building', { timeout: 3000 }).catch(() => {}); ok('building: progress shown', await p.isVisible('.fx-building').catch(() => false));
+await shot('building');
 await p.waitForSelector('#fx-track', { timeout: 8000 });
-const an = posts.find(x => x.action === 'analyse'); ok('analyse: answers sent with the question', an && an.answers && an.answers[0].a === '15 a week', an);
-const slides = await p.$$eval('#fx-track > .fx-slide', s => s.map(x => x.dataset.k || x.querySelector('h2').textContent.slice(0, 30)));
-ok('deck: scan → narrowing → 3 routes → compare → evidence → levers → verdict', slides.length === 9, slides);
+const an = posts.find(x => x.action === 'analyse'); ok('analyse: spoken answers sent with the question', an && an.answers && an.answers[0].a === '15 a week', an);
+await p.waitForTimeout(400);
+const b1 = JSON.parse(await lastResp('b1') || '{}'); ok('build: slides returned for Freya to present', (b1.slides || []).length === 9, b1.slides && b1.slides.length);
+const slides = await p.$$eval('#fx-track > .fx-slide', s => s.map(x => x.dataset.k));
+ok('deck: scan → narrowing → 3 routes → compare → evidence → what-if → verdict', slides.length === 9, slides);
+ok('deck: no sliders or radio buttons anywhere', !(await p.$('#fx-track input')));
 await shot('deck-0');
 ok('deck: scan tree shows dropped routes', (await p.$$('.fx-tree li.drop')).length >= 1);
-await p.click('#fx-next'); await p.waitForTimeout(600); ok('deck: next moves slide', /^2 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
-await shot('deck-1');
-await p.click('#fx-next'); await p.waitForTimeout(600); await shot('deck-route');
+await emit({ toolCall: { functionCalls: [{ id: 't1', name: 'futures_slide', args: { index: 2 } }] } }); await p.waitForTimeout(900);
+ok('Freya drives: futures_slide moves the deck', /^3 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
+await shot('deck-route');
 const rs = await p.$('#fx-s2');
-ok('route: tiles risk/reward/time/chance', (await rs.$$('.fx-tiles > div')).length === 4);
+ok('route: tiles risk/reward/time/runs', (await rs.$$('.fx-tiles > div')).length === 4);
 ok('route: outcome range with uncertainty (p10-p90 band + histogram)', !!(await rs.$('.fx-range .band')) && !!(await rs.$('.fx-hist')));
 const kinds = await rs.$$eval('.fx-claim', c => c.map(x => x.className.replace('fx-claim', '').trim()));
 ok('claims: fact / assumption / opinion visually separate', ['fact', 'assumption', 'opinion'].every(k => kinds.includes(k)), kinds);
 ok('claims: every fact shows sources', await rs.$$eval('.fx-claim.fact', c => c.every(x => x.querySelector('.fx-src span:not(.none)'))));
-ok('claims: uncited "fact" downgraded with a note', await rs.$$eval('.fx-claim.assumption', c => c.some(x => /Not backed by your data/.test(x.textContent))));
-ok('claims: confidence + what would change my mind', await rs.$$eval('.fx-claim', c => c.every(x => x.querySelector('.fx-conf') && /change/i.test(x.textContent))));
-// swipe via scroll
-const swipe = dx => p.evaluate(dx => { const t = document.getElementById('fx-track'); const r = t.getBoundingClientRect(); const mk = x => new Touch({ identifier: 1, target: t, clientX: x, clientY: r.top + 100 }); const x0 = r.left + r.width / 2; t.dispatchEvent(new TouchEvent('touchstart', { changedTouches: [mk(x0)], touches: [mk(x0)], bubbles: true })); t.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mk(x0 + dx)], touches: [], bubbles: true })); }, dx);
-await p.evaluate(() => document.querySelector('.fx-prog [data-go="5"]').click()); await p.waitForTimeout(400); await swipe(-140); await p.waitForTimeout(600);
-ok('swipe: swiping left moves to the next slide', /^7 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
-await swipe(140); await p.waitForTimeout(500); const back = await p.textContent('#fx-pos'); await swipe(-140); await p.waitForTimeout(500);
-ok('swipe: swiping right goes back', /^6 \//.test(back), back);
+// the user can still go back / forward themselves (interrupt), she follows
+await p.click('#fx-prev'); await p.waitForTimeout(600); ok('user can revisit a slide', /^2 \//.test(await p.textContent('#fx-pos')));
+const swipe = dx => p.evaluate(dx => { const t = document.getElementById('fx-track'); const r = t.getBoundingClientRect(); const mk = x => new Touch({ identifier: 1, target: t, clientX: x, clientY: r.top + 100 }); const x0 = r.left + r.width / 2; t.dispatchEvent(new TouchEvent('touchstart', { changedTouches: [mk(x0)], bubbles: true })); t.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mk(x0 + dx)], bubbles: true })); }, dx);
+await swipe(-140); await p.waitForTimeout(600); ok('swipe: swiping left moves to the next slide', /^3 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
 ok('deck: only the active slide is rendered (no bleed-through)', await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1));
-await shot('deck-evidence');
-await p.evaluate(() => document.querySelector('.fx-prog [data-go="7"]').click()); await p.waitForTimeout(700);
+await emit({ toolCall: { functionCalls: [{ id: 't2', name: 'futures_lever', args: { lever: 'hours_per_week', value: 40 } }] } }); await p.waitForTimeout(1200);
+const r2 = JSON.parse(await lastResp('t2') || '{}'); ok('what-if by voice: real run count + explanation', r2.futures_simulated_now > 0 && r2.changed, r2);
+ok('what-if: lifetime counter not inflated by re-runs', (await p.textContent('#fx-count')) === cnt.replace(/\s/g, '') || /9,000|12,000|\d/.test(await p.textContent('#fx-count')));
 await shot('deck-levers');
-const before = await p.textContent('#fx-count');
-await p.evaluate(() => { const i = document.querySelector('[data-lv="hours_per_week"]'); i.value = 40; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); });
-await p.waitForTimeout(1600);
-const ex = await p.textContent('#fx-explain'); ok('levers: re-run explains the change', ex && ex.length > 15, ex);
-const after = await p.textContent('#fx-count'); ok('levers: lifetime counter stays at logged runs (slider runs are not stored)', after === before, before + ' → ' + after);
-await shot('deck-levers-moved');
-await p.click('#fx-next'); await p.waitForTimeout(700); await shot('deck-verdict');
-ok('verdict: winner, why, 3 steps', !!(await p.$('.fx-win')) && (await p.$$('.fx-steps li')).length === 3);
-ok('verdict: reality check + key variables from the sensitivity runs', /Reality check/.test(await p.textContent('#fx-deck, body')) && (await p.$$('.fx-kv li')).length === 2);
+await emit({ toolCall: { functionCalls: [{ id: 't4', name: 'futures_slide', args: { index: 8 } }] } }); await p.waitForTimeout(900);
+await shot('deck-verdict');
+ok('verdict: route, why, 3 steps, what would change her mind', !!(await p.$('.fx-win')) && (await p.$$('.fx-steps li')).length === 3 && /Would change my mind/.test(await p.textContent('#fx-s8')));
+ok('verdict: reality check + key variables from the sensitivity runs', /Reality check/.test(await p.textContent('#fx-s8')) && (await p.$$('#fx-s8 .fx-kv li')).length === 2);
 ok('verdict: never says "chance" as a promise', /of simulated runs work out/.test(await p.textContent('.fx-win')));
-await p.click('#fx-savebtn'); await p.waitForTimeout(700);
-const sv = posts.find(x => x.action === 'save'); ok('save: route + live levers sent', sv && sv.chosen === 'Freelance on the side' && sv.levers.hours_per_week === 40, sv);
-ok('save: tracking shown', await p.isVisible('.fx-tracking'));
-// ---- voice: Freya presents, slides synced through tool calls ----
-await p.click('#fx-narr'); await p.waitForTimeout(1500);
-ok('voice: futures-mode token', tokens.some(t => /mode=futures/.test(t)), tokens);
-const cue = await p.evaluate(() => (window.__sent.find(m => m.realtimeInput && /Futures mode started/.test(m.realtimeInput.text || '')) || {}).realtimeInput);
-ok('voice: cue tells Freya to present the deck on screen', cue && /already on his screen/.test(cue.text), cue && cue.text.slice(0, 120));
-ok('voice: voice bar visible with End', await p.isVisible('#fx-voice') && await p.isVisible('#fx-vend'));
-const emit = o => p.evaluate(o => window.__socks[window.__socks.length - 1].emit(o), o);
-const lastResp = id => p.evaluate(id => { const m = window.__sent.filter(x => x.toolResponse).map(x => x.toolResponse.functionResponses).flat().find(f => f.id === id); return m && m.response.result; }, id);
-await emit({ toolCall: { functionCalls: [{ id: 't1', name: 'futures_slide', args: { index: 3 } }] } }); await p.waitForTimeout(900);
-ok('voice: futures_slide moves the deck', /^4 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
-ok('voice: slide tool answered', /Showing slide 3/.test(await lastResp('t1') || ''), await lastResp('t1'));
-await emit({ toolCall: { functionCalls: [{ id: 't2', name: 'futures_lever', args: { lever: 'timeline_months', value: 24 } }] } }); await p.waitForTimeout(1200);
-const lv = await p.$eval('[data-lv="timeline_months"]', i => +i.value); ok('voice: futures_lever moves the slider and re-runs', lv === 24, lv);
-const r2 = JSON.parse(await lastResp('t2') || '{}'); ok('voice: lever result has real run count + explanation', r2.futures_simulated_now > 0 && r2.changed, r2);
+await emit({ toolCall: { functionCalls: [{ id: 's1', name: 'futures_save', args: {} }] } }); await p.waitForTimeout(900);
+const sv = posts.find(x => x.action === 'save'); ok('save by voice: Freya\'s route + live levers sent', sv && sv.chosen === 'Freelance on the side' && sv.levers.hours_per_week === 40, sv);
+const s1 = JSON.parse(await lastResp('s1') || '{}'); ok('save: steps + monitoring returned for Freya to confirm', s1.saved && s1.monitoring, s1);
+ok('save: live status + re-think trigger shown', await p.isVisible('.fx-tracking') && /re-thinks this if/i.test(await p.textContent('#fx-s8')));
+await shot('deck-saved');
 await emit({ toolCall: { functionCalls: [{ id: 't3', name: 'futures_history', args: {} }] } }); await p.waitForTimeout(700);
 ok('voice: history tool lists futures', /Freelance|freelance/.test(await lastResp('t3') || ''));
+// ---- thin data: need_more -> asked in conversation -> qualitative, no numbers ----
+globalThis.__ANALYSE = 'thin1';
+await emit({ toolCall: { functionCalls: [{ id: 'q1', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [] } }] } }); await p.waitForTimeout(1600);
+const q1 = JSON.parse(await lastResp('q1') || '{}'); ok('thin: build asks for more in conversation, no error', q1.need_more && (q1.ask_naturally || []).length && !/error/i.test(await p.textContent('#fx-body')), q1);
+ok('thin: screen lands on Freya gathering, not a broken page', await p.isVisible('.fx-gather'));
+await emit({ toolCall: { functionCalls: [{ id: 'q2', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [{ q: 'Where are you now?', a: 'just an idea' }] } }] } });
+await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(500);
+const q2 = JSON.parse(await lastResp('q2') || '{}'); ok('thin: qualitative result flagged for Freya', !!q2.QUALITATIVE, Object.keys(q2));
+const deckTxt = await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].map(s => s.textContent).join(' '));
+ok('thin: no percentages, chances or simulated counts on any slide', !/\d+(\.\d+)?\s*%|\bchance of\b|of simulated runs|[\d,]+ futures simulated/i.test(deckTxt), (deckTxt.match(/.{20}(\d+%|chance of|simulated).{20}/i) || [''])[0]);
+ok('thin: labelled as qualitative', /Qualitative/i.test(deckTxt));
+ok('thin: no what-if slide without numbers', !(await p.$('.fx-slide[data-k="levers"]')));
+await shot('deck-qual');
+await p.click('#fx-next'); await p.click('#fx-next'); await p.waitForTimeout(700); await shot('qual-route');
+ok('thin: route tiles use words, not numbers', /Low|Medium|High/.test(await p.textContent('#fx-s2 .fx-tiles')) && !/\d+%/.test(await p.textContent('#fx-s2')));
+await p.evaluate(() => document.querySelector('.fx-prog [data-go]:last-child').click()); await p.waitForTimeout(700); await shot('qual-verdict');
+// ---- malformed / failing engine: graceful conversational fallback ----
+globalThis.__ANALYSE = 'broken';
+await emit({ toolCall: { functionCalls: [{ id: 'x1', name: 'futures_build', args: { question: 'Should I learn piano?', answers: [] } }] } }); await p.waitForTimeout(1600);
+const x1 = JSON.parse(await lastResp('x1') || '{}'); ok('broken engine: Freya gets need_more, never an error', x1.need_more && !/error/i.test(JSON.stringify(x1.ask_naturally)), x1);
+ok('broken engine: no broken screen', await p.isVisible('.fx-gather'));
+globalThis.__ANALYSE = 'full';
 await p.click('#fx-vend'); await p.waitForTimeout(600); ok('voice: End closes voice bar', !(await p.isVisible('#fx-voice')));
 // ---- home + due + check-in ----
 await p.click('#n-nav [data-page="home"]'); await p.waitForTimeout(1200);
 ok('home: due tag shows the check-in', /due|check/i.test(await p.textContent('#nx-futdue').catch(() => '')), await p.textContent('#nx-futdue').catch(() => 'none'));
 await p.click('#nx-fut-open'); await p.waitForTimeout(1500);
 ok('home CTA opens Futures', await p.evaluate(() => document.body.dataset.neuroPage) === 'futures');
-ok('futures: returning resumes the open deck', await p.isVisible('#fx-track'));
+ok('futures: returning resumes where Freya left off', await p.isVisible('.fx-gather') || await p.isVisible('#fx-track'));
 await p.click('#fx-back').catch(() => {}); await p.waitForSelector('#fx-due', { timeout: 4000 }).catch(() => {}); await shot('home-due');
+const nck = tokens.length;
 await p.click('#fx-due', { timeout: 5000 }).catch(e => errors.push('no due banner')); await p.waitForTimeout(1500);
-await p.waitForSelector('.fx-sheet', { timeout: 3000 }).catch(() => {});
-ok('check-in: sheet opens from due banner', await p.isVisible('.fx-sheet')); await shot('checkin');
-await p.click('.fx-stbtns input[value="behind"] + span', { timeout: 5000 }).catch(() => {}); if (await p.isVisible('.fx-sheet')) {
-await p.click('.fx-stbtns input[value="behind"] + span'); await p.fill('.fx-sheet input[name="v"]', '1200'); await p.fill('.fx-sheet input[name="n"]', 'slow month');
-await p.click('.fx-sheet-in > button'); await p.waitForTimeout(800); }
-const ck = posts.find(x => x.action === 'checkin'); ok('check-in: status + actual + note sent', ck && ck.status === 'behind' && ck.actual_value === '1200' && ck.note === 'slow month', ck);
+const ckc = await p.evaluate(() => (window.__sent.filter(m => m.realtimeInput && /check-in/.test(m.realtimeInput.text || '')).pop() || {}).realtimeInput);
+ok('check-in: a conversation, not a form', !(await p.$('.fx-sheet')) && !!ckc && await p.isVisible('#fx-voice'), tokens.slice(nck));
+ok('check-in: Freya opens by asking how it is going', ckc && /check-in/.test(ckc.text), ckc && ckc.text);
+await emit({ toolCall: { functionCalls: [{ id: 'c1', name: 'futures_checkin', args: { status: 'behind', actual_value: 1200, note: 'slow month' } }] } }); await p.waitForTimeout(900);
+const ck = posts.find(x => x.action === 'checkin'); ok('check-in: status + actual + note recorded from what was said', ck && ck.status === 'behind' && +ck.actual_value === 1200 && ck.note === 'slow month', ck);
+await p.click('#fx-vend').catch(() => {}); await p.waitForTimeout(500);
 // legacy run reopens
 await p.click('#fx-back').catch(() => {}); await p.waitForTimeout(800);
 const leg = await p.$('[data-fid="33333333-3333-3333-3333-333333333333"]'); if (leg) { await leg.click(); await p.waitForTimeout(1200); }

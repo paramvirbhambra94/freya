@@ -17,7 +17,7 @@ const RUNS = 2000;
 
 const SOURCES = {
   bank: 'Your bank data', calendar: 'Your calendar', habits: 'Your habits', told: 'What you told Freya', learned: 'What Freya learned',
-  sections: 'Your Life sections', decisions: 'Your past decisions', plan: 'Your life plan', answers: 'Your answers just now', model: 'Bank replay (Monte Carlo)', general: 'General knowledge'
+  sections: 'Your Life sections', decisions: 'Your past decisions', commitments: 'Your commitments', sleep: 'Your Sleep Focus nights', chats: 'Your recent chats with Freya', phone: 'Your phone use', plan: 'Your life plan', answers: 'Your answers just now', model: 'Bank replay (Monte Carlo)', general: 'General knowledge'
 };
 const ukDay = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -64,7 +64,43 @@ async function gather() {
     const ck = await db('neuro_future_checkins?select=status,note,created_at&order=created_at.desc&limit=8').catch(() => []);
     ck.forEach(c => add('decisions', `Check-in ${ukDay(c.created_at)}: ${c.status}${c.note ? ' — ' + clip(c.note, 120) : ''}`));
   } catch (e) {}
+  // Connected life: commitments kept vs slipped, sleep, recent conversations, phone use (owner's Android only).
+  try {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const cm = await db(`neuro_commitments?select=status,what,due_at&created_at=gte.${since}&limit=200`);
+    if (cm.length) { const n = k => cm.filter(c => c.status === k).length; add('commitments', `Last 30 days: ${cm.length} commitments, ${n('done')} done, ${n('missed')} missed, ${n('open')} still open`); }
+  } catch (e) {}
+  try { const sl = await require('./_neuro').sleepLine(); if (sl) add('sleep', 'Latest night: ' + sl); } catch (e) {}
+  try {
+    const cs = await db('convo_sessions?select=summary,last_at&summary=not.is.null&order=last_at.desc&limit=3');
+    cs.forEach(c => add('chats', `${ukDay(c.last_at)}: ${clip(c.summary, 300)}`));
+  } catch (e) {}
+  try {
+    const PH = require('./_phone'); const v = isOwner() ? await PH.view() : null;
+    if (v && v.avg_min != null) add('phone', `Phone: about ${Math.round(v.avg_min)} min a day${v.late_min != null ? ', ' + v.late_min + ' min late at night' : ''}`);
+  } catch (e) {}
   return { facts: F, missing, used, money };
+}
+
+// ---------------- Freya opens: what she already knows, and what she'd suggest exploring ----------------
+// Deterministic (no model call), so it is instant and never fails. Names come from the signed-in account.
+async function opener() {
+  const { current } = require('./_db'); const c = current() || {}; const first = c.first || 'there';
+  const g = await gather();
+  const due = await dueSummary().catch(() => []);
+  const u = g.used, sug = [];
+  if (due.length) sug.push(`how "${clip(due[0].chosen || due[0].question, 60)}" is going`);
+  if (u.bank) sug.push('a money decision');
+  if (u.commitments || u.calendar) sug.push('fitting a new goal around your week');
+  if (u.sleep || u.habits) sug.push('a health or routine change');
+  if (u.sections) sug.push('your next Life goal');
+  if (sug.length < 3) sug.push('a career or business move', 'a big personal decision');
+  const known = Object.keys(u).filter(k => k !== 'model').map(k => (SOURCES[k] || k).replace(/^Your /, ''));
+  const thin = g.facts.length < 3;
+  const line = (due.length ? `Hi ${first}. Before anything new: "${clip(due[0].chosen || due[0].question, 70)}" is due a check-in. ` : `Hi ${first}. `) +
+    (thin ? "I don't know much about you yet, so I'll ask a few quick questions as we go. " : `I've got your ${known.slice(0, 3).join(', ')} to work from. `) +
+    `What's the decision on your mind? We could look at ${sug.slice(0, 2).join(', or ')}.`;
+  return { ok: true, first, line, suggestions: sug.slice(0, 3), known, facts: g.facts.length, thin, due: due.length };
 }
 
 // ---------------- step 1: the sharp questions ----------------
@@ -77,8 +113,14 @@ async function clarify(b) {
   const question = clip(String(b.question || ''), 600).trim();
   if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
   const g = await gather();
-  const r = await gen([{ text: `You are Freya, a sharp strategist. Before modelling this decision, ask only what HIS DATA cannot answer and what would genuinely change the answer (money runway, hours available, timeline, what success means, what he can't lose). 1-3 questions, never more. Don't ask what the data already shows.\nDECISION: ${question}\nHIS DATA (numbered facts):\n${g.facts.map(f => `${f.id} [${f.source}] ${f.text}`).join('\n') || '(none)'}\nMISSING: ${g.missing.join('; ') || 'nothing notable'}` }], CLARIFY, { timeout: 20000, temperature: 0.4 });
-  return { ok: true, question, framing: r.framing || question, questions: (r.questions || []).slice(0, 3), known: (r.known || []).slice(0, 4), facts: g.facts.length, missing: g.missing };
+  const thin = g.facts.length < 3;
+  const fallbackQs = [{ q: 'Where are you with this right now?', why: 'Sets the starting point' }, { q: 'How much time could you realistically give it each week?', why: 'Sets the effort each route can use' }, { q: 'What would success look like, and by when?', why: 'Sets the outcome and timeline' }];
+  let r = null;
+  for (let i = 0; i < 2 && !(r && Array.isArray(r.questions)); i++) r = await gen([{ text: (thin ? `HIS DATA IS THIN, so ask 3 questions that give you a starting point, effort available and what success means. ` : '') + `You are Freya, a sharp strategist. Before modelling this decision, ask only what HIS DATA cannot answer and what would genuinely change the answer (money runway, hours available, timeline, what success means, what he can't lose). 1-3 questions, never more. Don't ask what the data already shows.\nDECISION: ${question}\nHIS DATA (numbered facts):\n${g.facts.map(f => `${f.id} [${f.source}] ${f.text}`).join('\n') || '(none)'}\nMISSING: ${g.missing.join('; ') || 'nothing notable'}` }], CLARIFY, { timeout: 20000, temperature: 0.4 }).catch(() => null);
+  r = r && typeof r === 'object' ? r : {};
+  let qs = (Array.isArray(r.questions) ? r.questions : []).filter(x => x && typeof x.q === 'string' && x.q.trim()).slice(0, 3).map(x => ({ q: clip(x.q, 200), why: clip(x.why, 120) }));
+  if (!qs.length || (thin && qs.length < 2)) qs = qs.concat(fallbackQs.filter(f => !qs.some(x => x.q === f.q))).slice(0, 3);
+  return { ok: true, question, framing: clip(r.framing, 300) || question, questions: qs, known: (Array.isArray(r.known) ? r.known : []).filter(k => typeof k === 'string').slice(0, 4), facts: g.facts.length, thin, missing: g.missing };
 }
 
 // ---------------- step 2: scan, narrow, model ----------------
@@ -112,15 +154,16 @@ const ANALYSIS = OBJ({
 const n = (v, d, a, b) => { v = typeof v === 'number' && isFinite(v) ? v : isFinite(+v) && v !== '' && v != null ? +v : d; return Math.min(b, Math.max(a, v)); };
 // Enforce the honesty rules on whatever the model returned.
 function validate(r, facts) {
+  const A = x => Array.isArray(x) ? x : []; r = r && typeof r === 'object' ? r : {};
   const byId = Object.fromEntries(facts.map(f => [f.id, f]));
-  const routes = (r.routes || []).filter(x => x && x.name).slice(0, 5).map(x => ({
+  const routes = A(r.routes).filter(x => x && x.name).slice(0, 5).map(x => ({
     name: clip(x.name, 80), summary: clip(x.summary, 400), risk: Math.round(n(x.risk, 50, 0, 100)), reward: Math.round(n(x.reward, 50, 0, 100)),
-    time_label: clip(x.time_label, 40), months_to_result: n(x.months_to_result, 6, 0.25, 120), demands: (x.demands || []).slice(0, 4).map(d => clip(d, 160)),
+    time_label: clip(x.time_label, 40), months_to_result: n(x.months_to_result, 6, 0.25, 120), demands: A(x.demands).slice(0, 4).map(d => clip(d, 160)),
     hours_per_week: n(x.hours_per_week, 0, 0, 80), savings_per_month: n(x.savings_per_month, 0, 0, 100000),
     p_success: n(x.p_success > 1 ? x.p_success / 100 : x.p_success, 0.5, 0.01, 0.99), success_value: n(x.success_value, 0, -1e9, 1e9), fail_value: n(x.fail_value, 0, -1e9, 1e9), volatility: n(x.volatility, 0.3, 0, 1),
     p_basis: clip(x.p_basis, 200), likely: clip(x.likely, 240), upside: clip(x.upside, 240), downside: clip(x.downside, 240), say: clip(x.say, 600),
-    claims: (x.claims || []).slice(0, 6).map(c => {
-      const ids = [...new Set((c.sources || []).map(s => String(s).trim().toUpperCase()).filter(s => byId[s]))];
+    claims: A(x.claims).slice(0, 6).map(c => {
+      const ids = [...new Set(A(c.sources).map(s => String(s).trim().toUpperCase()).filter(s => byId[s]))];
       let kind = ['fact', 'assumption', 'opinion', 'general'].includes(c.kind) ? c.kind : 'assumption', note = null;
       if (kind === 'fact' && !ids.length) { kind = 'assumption'; note = 'Not backed by your data, so shown as an assumption.'; }
       const ev = kind === 'fact' ? ids.map(id => ({ id, source: byId[id].source, label: SOURCES[byId[id].source] || byId[id].source, text: byId[id].text })) : [];
@@ -128,15 +171,15 @@ function validate(r, facts) {
     })
   }));
   const names = routes.map(x => x.name);
-  const scanned = (r.scanned || []).slice(0, 14).map(s => ({ name: clip(s.name, 80), kept: names.includes(s.name) || !!s.kept && names.some(nm => nm.toLowerCase() === String(s.name).toLowerCase()), reason: clip(s.reason, 140) }));
+  const scanned = A(r.scanned).slice(0, 14).map(s => ({ name: clip(s.name, 80), kept: names.includes(s.name) || !!s.kept && names.some(nm => nm.toLowerCase() === String(s.name).toLowerCase()), reason: clip(s.reason, 140) }));
   for (const nm of names) if (!scanned.some(s => s.name === nm)) scanned.push({ name: nm, kept: true, reason: 'One of the strongest routes' });
   const d = r.defaults || {};
   const defaults = FM.normLevers({ hours_per_week: n(d.hours_per_week, 10, 0, 60), savings_per_month: n(d.savings_per_month, 0, 0, 3000), timeline_months: n(d.timeline_months, 12, 1, 60), risk_appetite: n(d.risk_appetite, 50, 0, 100) });
   const v = r.verdict || {};
-  const verdict = { route: names.includes(v.route) ? v.route : null, why: clip(v.why, 600), steps: (v.steps || []).slice(0, 3).map(s => clip(s, 200)), would_change: clip(v.would_change, 300), confidence: ['low', 'medium', 'high'].includes(v.confidence) ? v.confidence : 'medium' };
+  const verdict = { route: names.includes(v.route) ? v.route : null, why: clip(v.why, 600), steps: A(v.steps).slice(0, 3).map(s => clip(s, 200)), would_change: clip(v.would_change, 300), confidence: ['low', 'medium', 'high'].includes(v.confidence) ? v.confidence : 'medium' };
   const metric = { label: clip((r.metric || {}).label || 'Outcome', 80), unit: ['£', 'pts', '%', 'kg', 'h', 'x'].includes((r.metric || {}).unit) ? r.metric.unit : 'pts' };
   const nar = r.narration || {};
-  return { reality_check: clip(r.reality_check, 400), framing: clip(r.framing, 300), metric, scanned, routes, defaults, verdict, missing: (r.missing || []).slice(0, 4).map(m => clip(m, 200)), narration: Object.fromEntries(['scan', 'narrowing', 'comparison', 'evidence', 'levers', 'verdict'].map(k => [k, clip(nar[k], 600)])) };
+  return { reality_check: clip(r.reality_check, 400), framing: clip(r.framing, 300), metric, scanned, routes, defaults, verdict, missing: A(r.missing).slice(0, 4).map(m => clip(m, 200)), narration: Object.fromEntries(['scan', 'narrowing', 'comparison', 'evidence', 'levers', 'verdict'].map(k => [k, clip(nar[k], 600)])) };
 }
 // Which of his levers actually move the strongest route? Re-run the same Monte Carlo with each lever pushed down
 // and up (a quarter of its range) and rank by swing in the share of runs that succeed. Pure maths, no model.
@@ -169,26 +212,33 @@ async function analyse(b) {
   const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 4).map(a => ({ q: clip(a && a.q, 200), a: clip(a && a.a, 400) })).filter(a => a.a.trim());
   const g = await gather();
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
-  const raw = await gen([{ text: `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
+  const ask = () => gen([{ text: `You are Freya's FUTURES engine: the Doctor Strange view. Look across the possible futures for this decision, scan 8-12 possibilities, drop the weak ones with a reason, keep the 3-5 strongest and model each honestly. This is scenario modelling, not prediction.
 RULES: Never present a simulated outcome as a prediction or guarantee; say "on the evidence" and give ranges, not false precision. If his expectations look unrealistic against his data, say so plainly. In "missing", name the information that would most change the answer, and in the verdict "why" name the 1-2 variables the outcome is most sensitive to. A claim of kind "fact" MUST cite the fact ids (F1, F2…) from HIS DATA that show it; if you can't cite one it is an assumption. Opinions are your judgement and must be labelled opinion. General knowledge/research is "general". Never invent numbers about him. Pick ONE outcome metric all routes share so they can be compared (prefer £ when money is central). p_success is the chance it works for HIM if he gives what the route needs; be realistic, not flattering. Include doing nothing when it is a real contender. Be direct if a route is a bad idea. No investment/trading advice or financial products; finance stays read-only.
 DECISION: ${question}
 HIS DATA (numbered facts):
 ${g.facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
 NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4, reason: 'medium' });
-  const v = validate(raw, g.facts);
-  if (!v.routes.length) return { ok: false, error: 'Freya could not model routes for that. Try saying the decision another way.' };
+  // Robust: retry once on a failed, empty or malformed answer; then fall back to the conversation (never a broken screen).
+  let v = null;
+  for (let i = 0; i < 2 && !(v && v.routes.length); i++) { const raw = await ask().catch(() => null); try { v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); } catch (e) { v = null; } }
+  if (!v || !v.routes.length) return { ok: false, need_more: true, say: "I couldn't map that one cleanly yet. Tell me a little more: where you are with it now, and what you'd count as a win.", questions: [{ q: 'Where are you with this right now?' }, { q: 'What would you count as a win, and by when?' }] };
+  // Enough of HIS evidence for numbers? Facts from his own data (not general knowledge) plus his answers.
+  const own = g.facts.filter(f => f.source !== 'general').length;
+  const numeric = answers.filter(a => /\d/.test(a.a)).length;
+  const qualitative = own + numeric < 3;
   const levers = FM.normLevers(b.levers, v.defaults);
   const sim = FM.simulate(v.routes, levers, { runs: RUNS, defaults: v.defaults, seed: FM.hash(question) });
   const bank = bankChecks(g.money, v.routes, levers.timeline_months);
   for (const c of bank.checks) { const rt = v.routes.find(x => x.name === c.route); if (rt) rt.claims.unshift({ text: c.text, kind: 'fact', confidence: 'high', would_change: 'A change in your income or regular spending', evidence: [{ id: 'MC', source: 'model', label: SOURCES.model, text: `${c.runs} replays of your own bank history over ${c.months} months` }], sources: [SOURCES.bank, SOURCES.model], note: null }); }
   if (!v.verdict.route) v.verdict.route = sim.winner;
-  const key_variables = sensitivity(v.routes.find(x => x.name === v.verdict.route), levers, v.defaults, question);
+  const key_variables = qualitative ? [] : sensitivity(v.routes.find(x => x.name === v.verdict.route), levers, v.defaults, question);
+  if (qualitative) v.routes.forEach(x => { x.p_basis = ''; x.claims = x.claims.filter(c => !/\d+(\.\d+)?\s*%/.test(c.text) || c.kind === 'fact'); });
   const result = {
-    key_variables,
+    key_variables, qualitative, evidence_level: qualitative ? 'early' : own + numeric < 7 ? 'solid' : 'deep',
     v: 2, question, ...v, answers, facts: g.facts.filter(f => usedIds(v).has(f.id)), facts_considered: g.facts.length, sources_used: Object.keys(g.used).map(k => SOURCES[k] || k), missing: [...new Set(v.missing.concat(g.missing))].slice(0, 6),
     sim: { runs_total: sim.runs_total, runs_per_route: sim.runs_per_route, winner: sim.winner, levers: sim.levers }, bank_runs: bank.runs,
-    simulated_futures: sim.runs_total + bank.runs, scanned_count: v.scanned.length, model_agrees: sim.winner === v.verdict.route,
-    disclaimer: 'Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.'
+    simulated_futures: qualitative ? 0 : sim.runs_total + bank.runs, scanned_count: v.scanned.length, model_agrees: sim.winner === v.verdict.route,
+    disclaimer: qualitative ? 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' : 'Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.'
   };
   const row = await db('neuro_futures', { method: 'POST', prefer: 'return=representation', body: { question, result, levers } }).catch(() => null);
   return { ok: true, id: row && row[0] && row[0].id, created_at: row && row[0] && row[0].created_at, ...result };
@@ -265,4 +315,4 @@ async function dueSummary() {
   const rows = await db(`neuro_futures?select=id,question,chosen,next_checkin,prediction&saved=eq.true&status=eq.tracking&next_checkin=lte.${today}&order=next_checkin.asc&limit=5`).catch(() => []);
   return rows;
 }
-module.exports = { sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
+module.exports = { opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };

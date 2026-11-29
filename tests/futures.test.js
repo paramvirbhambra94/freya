@@ -45,7 +45,7 @@ const FAKE = facts => ({
     { text: 'Clients will pay £400/day', kind: 'fact', sources: ['F404'], confidence: 'medium', would_change: 'a quote' },
     { text: 'I think this suits him', kind: 'opinion', sources: [], confidence: 'medium', would_change: 'y' }] })),
   defaults: { hours_per_week: 10, savings_per_month: 200, timeline_months: 12, risk_appetite: 40 },
-  verdict: { route: 'Freelance on the side', why: 'Because.', steps: ['a', 'b', 'c'], would_change: 'Savings', confidence: 'medium' },
+  verdict: { route: 'Freelance on the side', why: 'Because.', steps: ['Ask two past colleagues for work', 'Set a day rate', 'Block Tuesday evenings'], would_change: 'Savings', confidence: 'medium' },
   missing: ['Client pipeline'], narration: { scan: 's', narrowing: 'n', comparison: 'c', evidence: 'e', levers: 'l', verdict: 'v' }
 });
 
@@ -53,8 +53,8 @@ test('analyse: fake facts are downgraded, real ones carry evidence, runs are rea
   reset(); T.neuro_facts = [];
   let prompt = '';
   F._setGen(async (parts, schema) => { prompt = parts[0].text; return schema.properties.routes ? FAKE((prompt.match(/\bF\d+\b/g) || [])) : { framing: 'x', questions: [{ q: 'How many hours a week?', why: 'x' }], known: [] }; });
-  const r = await F.analyse({ question: 'Should I go freelance?', answers: [{ q: 'Hours?', a: '15 a week' }] });
-  assert.equal(r.ok, true); assert.equal(r.v, 2); assert.ok(r.id);
+  const r = await F.analyse({ question: 'Should I go freelance?', answers: [{ q: 'Hours?', a: '15 a week' }, { q: 'Saved?', a: '£3,000' }, { q: 'Day rate?', a: '£250' }] });
+  assert.equal(r.ok, true); assert.equal(r.v, 2); assert.ok(r.id); assert.equal(r.qualitative, false);
   assert.match(prompt, /F\d+ \[Your answers just now\] Hours\? → 15 a week/);
   const claims = r.routes.flatMap(x => x.claims);
   const bogus = claims.filter(c => /£400\/day/.test(c.text));
@@ -69,10 +69,38 @@ test('analyse: fake facts are downgraded, real ones carry evidence, runs are rea
   F._setGen(async () => ({ routes: [] }));
   assert.equal((await F.analyse({ question: 'Should I go freelance?' })).ok, false, 'no routes, no fake result');
 });
+test('thin data: qualitative result, no chances, no counted runs, no invented % claims', async () => {
+  const n0 = (T.neuro_futures || []).length;
+  F._setGen(async (parts, schema) => { if (!schema.properties.routes) return { framing: 'x', questions: [], known: [] }; const f = FAKE([]); f.routes[0].claims.push({ text: 'You have a 70% chance of landing clients', kind: 'opinion', sources: [], confidence: 'low', would_change: 'x' }); f.routes[0].p_basis = '55% because'; return f; });
+  const r = await F.analyse({ question: 'Should I start a podcast?', answers: [] });
+  assert.equal(r.ok, true); assert.equal(r.qualitative, true); assert.equal(r.evidence_level, 'early');
+  assert.equal(r.simulated_futures, 0, 'qualitative futures add nothing to the lifetime counter');
+  assert.deepEqual(r.key_variables, []);
+  assert.match(r.disclaimer, /Qualitative/);
+  const claims = r.routes.flatMap(x => x.claims);
+  assert.ok(!claims.some(c => c.kind !== 'fact' && /\d+\s*%/.test(c.text)), 'no invented percentages');
+  assert.ok(r.routes.every(x => !x.p_basis));
+  assert.equal(T.neuro_futures.length, n0 + 1);
+  const L = await F.list(); assert.equal(L.lifetime_simulated, T.neuro_futures.reduce((s, x) => s + ((x.result || {}).simulated_futures || 0), 0), 'counter = sum of genuinely stored runs');
+});
+test('bad model output: retried, then a conversational need_more (never throws, nothing saved)', async () => {
+  const n0 = T.neuro_futures.length; let calls = 0;
+  F._setGen(async () => { calls++; if (calls === 1) throw new Error('timeout'); return 'not json'; });
+  const r = await F.analyse({ question: 'Should I learn piano?', answers: [] });
+  assert.equal(r.ok, false); assert.equal(r.need_more, true); assert.ok(r.questions.length >= 1); assert.ok(r.say);
+  assert.equal(calls, 2, 'one retry'); assert.equal(T.neuro_futures.length, n0);
+  calls = 0; F._setGen(async (parts, schema) => { calls++; return calls === 1 ? { routes: null, scanned: 5 } : FAKE([]); });
+  const ok2 = await F.analyse({ question: 'Should I learn piano?', answers: [] }); assert.equal(ok2.ok, true, 'malformed first answer recovered on retry');
+  F._setGen(async () => { throw new Error('down'); });
+  const c = await F.clarify({ question: 'Should I learn piano?' });
+  assert.equal(c.ok, true); assert.ok(c.questions.length >= 1, 'clarify falls back to sensible questions');
+});
 test('save + weekly check-in: prediction stored, actual compared to the range, schedule advances', async () => {
   const id = T.neuro_futures[0].id;
   const s = await F.save({ id, chosen: 'Freelance on the side', levers: LV });
-  assert.equal(s.ok, true); assert.equal(s.prediction.route, 'Freelance on the side'); assert.ok(s.prediction.p10 <= s.prediction.p90);
+  assert.equal(s.ok, true); assert.equal(s.prediction.route, 'Freelance on the side');
+  assert.equal(s.commitments.length, 3, 'route becomes three tracked steps');
+  const cm = (T.neuro_commitments || []).filter(c => c.source_ref === 'future:' + id); assert.equal(cm.length, 3); assert.ok(cm.every(c => c.due_at && c.status !== 'done')); assert.ok(s.prediction.p10 <= s.prediction.p90);
   const row = T.neuro_futures[0]; assert.equal(row.saved, true); assert.equal(row.status, 'tracking'); assert.ok(row.next_checkin > new Date().toISOString().slice(0, 10));
   row.next_checkin = '2020-01-01';
   assert.equal((await F.dueSummary()).length, 1);
@@ -94,4 +122,11 @@ test('token: futures mode has its own persona and tool set', () => {
   assert.deepEqual(lever.parameters.properties.lever.enum.slice().sort(), FM.LEVERS.map(l => l.key).sort());
   const p = tk.futuresPersona({ name: 'Param', futuresDue: [{ question: 'Freelance?', chosen: 'Side' }] }, 'Should I move?');
   assert.match(p, /futures_slide/); assert.match(p, /Should I move\?/); assert.match(p, /Freelance\?/);
+});
+
+test('opener: greets by the account name, no model call, thin flag, suggestions', async () => {
+  reset(); T.neuro_facts = []; let called = false; F._setGen(async () => { called = true; return {}; });
+  const o = await F.opener();
+  assert.equal(o.ok, true); assert.equal(called, false); assert.equal(o.thin, true);
+  assert.match(o.line, /^Hi /); assert.match(o.line, /decision/); assert.ok(o.suggestions.length >= 2);
 });
