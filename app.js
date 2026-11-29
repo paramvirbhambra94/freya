@@ -11,6 +11,48 @@ window.freyaUser = window.freyaUser || null;
 const ME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah';
 const OWNER = () => !window.freyaUser || window.freyaUser.owner !== false;
 // Other accounts: cues and tool results reach Freya gender-neutral (their first name, never "he/him/his").
+// ---------- OpenAI Realtime adapter: speaks the same message shapes as the Gemini Live socket, so every existing
+// tool, cue, caption and orb state works unchanged. Key never reaches the app: it gets a 10-minute client secret.
+const b64ToI16 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Int16Array(u.buffer); };
+const i16ToB64 = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const up24 = b => { const a = b64ToI16(b), n = Math.floor(a.length * 1.5), o = new Int16Array(n); for (let i = 0; i < n; i++) { const x = i / 1.5, k = Math.floor(x), f = x - k; o[i] = (a[k] || 0) * (1 - f) + (a[Math.min(k + 1, a.length - 1)] || 0) * f; } return i16ToB64(o); };
+class OAISock {
+  constructor(j) {
+    this.readyState = 0; this.pend = []; this.lastImg = 0; this.ready = false;
+    const ws = this.ws = new WebSocket('wss://api.openai.com/v1/realtime?model=' + encodeURIComponent(j.model), ['realtime', 'openai-insecure-api-key.' + j.token]);
+    ws.onopen = () => { this.readyState = 1; this.onopen && this.onopen(); };
+    ws.onerror = e => { this.onerror && this.onerror(e); };
+    ws.onclose = e => { this.readyState = 3; this.onclose && this.onclose(e); };
+    ws.onmessage = ev => { try { this.recv(JSON.parse(ev.data)); } catch (e) {} };
+  }
+  emit(m) { this.onmessage && this.onmessage({ data: JSON.stringify(m) }); }
+  out(m) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
+  recv(e) {
+    switch (e.type) {
+      case 'session.created': case 'session.updated': if (!this.ready) { this.ready = true; this.emit({ setupComplete: {} }); } break;
+      case 'input_audio_buffer.speech_started': this.emit({ serverContent: { interrupted: true } }); break;
+      case 'conversation.item.input_audio_transcription.completed': if (e.transcript) this.emit({ serverContent: { inputTranscription: { text: e.transcript } } }); break;
+      case 'response.output_audio.delta': this.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: e.delta } }] } } }); break;
+      case 'response.output_audio_transcript.delta': this.emit({ serverContent: { outputTranscription: { text: e.delta } } }); break;
+      case 'response.function_call_arguments.done': { let args = {}; try { args = JSON.parse(e.arguments || '{}'); } catch (x) {} this.pend.push({ id: e.call_id, name: e.name, args }); break; }
+      case 'response.done': if (this.pend.length) this.emit({ toolCall: { functionCalls: this.pend.splice(0) } }); else this.emit({ serverContent: { turnComplete: true } }); break;
+      case 'error': console.warn('realtime:', e.error && e.error.message); break;
+    }
+  }
+  say(text, respond) { this.out({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }); if (respond) this.out({ type: 'response.create' }); }
+  image(data, mime) { if (Date.now() - this.lastImg < 2000) return; this.lastImg = Date.now(); this.out({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: `data:${mime || 'image/jpeg'};base64,${data}` }] } }); }
+  send(d) {
+    let m; try { m = JSON.parse(d); } catch (e) { return; }
+    if (m.setup) return;
+    const ri = m.realtimeInput;
+    if (ri && ri.audio) return this.out({ type: 'input_audio_buffer.append', audio: up24(ri.audio.data) });
+    if (ri && ri.video) return this.image(ri.video.data, ri.video.mimeType);
+    if (ri && typeof ri.text === 'string') return this.say(ri.text, true);
+    if (m.clientContent) { (m.clientContent.turns || []).forEach(t => (t.parts || []).forEach(p => { if (p.text) this.say(p.text, false); else if (p.inlineData) this.image(p.inlineData.data, p.inlineData.mimeType); })); if (m.clientContent.turnComplete) this.out({ type: 'response.create' }); return; }
+    if (m.toolResponse) { (m.toolResponse.functionResponses || []).forEach(f => this.out({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: f.id, output: typeof (f.response && f.response.result) === 'string' ? f.response.result : JSON.stringify(f.response || {}) } })); this.out({ type: 'response.create' }); }
+  }
+  close(c, r) { try { this.ws.close(c || 1000, r); } catch (e) {} }
+}
 const NEUTRAL = s => { const n = ME() && ME() !== 'there' ? ME() : 'the user', N = n.toUpperCase();
   return String(s).replace(/\bhimself\b/g, 'themselves').replace(/\b[Hh]e's\b/g, n + "'s").replace(/\b[Hh]e'd\b/g, n + ' would').replace(/\b[Hh]e'll\b/g, n + ' will')
     .replace(/\b[Hh]is\b/g, n + "'s").replace(/\bHIS\b/g, N + "'S").replace(/\b[Hh]im\b/g, n).replace(/\bHIM\b/g, N).replace(/\b[Hh]e\b/g, n).replace(/\bHE\b/g, N); };
@@ -462,7 +504,7 @@ async function connect(isReconnect) {
   if (window.freyaTiming) freyaTiming.token = Math.round(performance.now() - freyaTiming.t0);
   model = j.model; mode = j.mode || 'companion';
   await new Promise((resolve, reject) => {
-    const sock = new WebSocket(WS_URL + '?access_token=' + encodeURIComponent(j.token));
+    const sock = j.provider === 'openai' ? new OAISock(j) : new WebSocket(WS_URL + '?access_token=' + encodeURIComponent(j.token));
     { const raw = sock.send.bind(sock); sock.send = d => raw(neutralWire(d)); }
     const to = setTimeout(() => reject(new Error('Connection timed out. Tap to try again.')), 12000);
     // The voice must be sent in the client setup too: a bare { model } setup falls back to Gemini's default voice.
