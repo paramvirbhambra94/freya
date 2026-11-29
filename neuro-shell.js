@@ -473,7 +473,7 @@
 
   // ---------------- vault ----------------
   function renderVault() {
-    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Vault records: documents and receipts</button>`;
+    root.innerHTML = card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Documents and receipts</button>`;
     $('nx-vaultsec').onclick = () => openSec('vault');
     loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
   }
@@ -571,6 +571,8 @@
       try { const st = JSON.parse(native('listeningStatus') || '{}'); const miss = [!st.mic && 'microphone', !st.notifications && 'notifications', !st.battery && 'battery: unrestricted'].filter(Boolean); $('nx-listen-state').textContent = miss.length ? 'Still needed on this phone: ' + miss.join(', ') + '.' : 'Phone is ready: microphone, indicator and background all set.'; } catch (e) {}
     }
     $('nx-sl-set').onclick = () => sleep.open();
+    // Shorter Settings: Sleep Focus and Islamic Mode stay open; the rest fold into tappable headers.
+    root.querySelectorAll(':scope > .nx-card').forEach((c, i) => { if (i < 2) return; const h = c.querySelector('.nx-card-h'); if (!h) return; c.classList.add('nx-coll', 'nx-collapsed'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', 'false'); const t = () => { const open = c.classList.toggle('nx-collapsed') === false; h.setAttribute('aria-expanded', String(open)); }; h.onclick = e => { if (e.target.closest('input,button,a,select')) return; t(); }; h.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t(); } }; });
     $('n-islamic').onchange = async e => { const v = e.target.checked; e.target.disabled = true; try { await act('neuro_islamic_mode', { enabled: v }); prefs.islamicMode = v; prefs.configured = true; $('n-islamic-status').textContent = 'Saved.'; body.classList.toggle('no-deen', !v); } catch (x) { e.target.checked = !v; $('n-islamic-status').textContent = x.message; } finally { e.target.disabled = false; } };
     root.querySelectorAll('[data-l]').forEach(i => i.onchange = async () => { try { const r = await act('neuro_learning', { [i.dataset.l]: i.checked, checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); say('Saved'); } catch (e) { i.checked = !i.checked; say(e.message); } });
     $('nx-cit').onchange = async () => { try { const r = await act('neuro_learning', { checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); } catch (e) { say(e.message); } };

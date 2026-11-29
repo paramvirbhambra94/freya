@@ -1,6 +1,6 @@
 // Central AI provider switch for Freya (one persona, one tool set, two engines).
-// AI_PROVIDER=openai uses OpenAI (Realtime for live voice, Responses for text/vision/structured output) when
-// OPENAI_API_KEY is set; anything else, or a missing key, keeps Gemini. Rollback = unset AI_PROVIDER.
+// With OPENAI_API_KEY set, Freya uses OpenAI (Realtime for live voice, Responses for text/vision/structured output) when
+// OPENAI_API_KEY is set; anything else, or a missing key, keeps Gemini. Rollback = set AI_PROVIDER=gemini.
 // The API key never leaves the server: live voice gets a short-lived client secret minted here.
 const { isOwner, current, getProfile, setProfile } = require('./_db');
 
@@ -11,7 +11,8 @@ const M = {
   transcribe: () => process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-mini-transcribe',
   voice: () => process.env.OPENAI_VOICE || 'marin'
 };
-const provider = () => (process.env.AI_PROVIDER === 'openai' && process.env.OPENAI_API_KEY ? 'openai' : 'gemini');
+// OpenAI whenever its key is configured; AI_PROVIDER=gemini is the one-switch rollback.
+const provider = () => (process.env.AI_PROVIDER !== 'gemini' && process.env.OPENAI_API_KEY ? 'openai' : 'gemini');
 const DAILY_CAP = () => +process.env.AI_DAILY_CAP || 300; // text/vision requests per tester per day (owner unlimited)
 const MAX_OUT = () => +process.env.AI_MAX_OUTPUT_TOKENS || 4000;
 
@@ -78,4 +79,51 @@ async function realtimeSecret({ instructions, tools }) {
   return { token: j.value, model: M.realtime(), voice: M.voice(), expires_at: j.expires_at };
 }
 
-module.exports = { provider, respond, realtimeSecret, toJsonSchema, toTools, M };
+// Live self-test (no user data, booleans + model names only). Throttled to once per 10 minutes by the caller.
+async function health() {
+  const out = { provider: provider(), key: !!process.env.OPENAI_API_KEY, rollback: process.env.AI_PROVIDER === 'gemini', models: { realtime: M.realtime(), text: M.text(), voice: M.voice() } };
+  if (!out.key) return out;
+  const H = { authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'content-type': 'application/json' };
+  const t0 = Date.now();
+  try { // 1. authentication + which models this key can use
+    const r = await fetch(OPENAI + '/models', { headers: H, signal: AbortSignal.timeout(10000) }); const j = await r.json().catch(() => ({}));
+    const ids = (j.data || []).map(m => m.id);
+    out.auth = r.ok ? 'ok' : 'http_' + r.status;
+    out.available = { realtime: ids.includes(M.realtime()), text: ids.includes(M.text()), transcribe: ids.includes(M.transcribe()) };
+    out.candidates = { realtime: ids.filter(i => /realtime/.test(i) && !/preview|mini/.test(i)).sort().slice(-6), text: ids.filter(i => /^gpt-5[.\d]*(-mini)?$|^gpt-5[.\d]*-[a-z]+$/.test(i)).sort().slice(-10), transcribe: ids.filter(i => /transcribe/.test(i)).slice(-4) };
+  } catch (e) { out.auth = 'error:' + e.message; }
+  try { // 2. Responses reasoning + tool calling
+    const body = { model: M.text(), store: false, max_output_tokens: 400, tool_choice: 'required',
+      tools: toTools([{ name: 'track_commitment', description: 'Track something the user said they will do.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' }, due: { type: 'STRING', description: 'ISO date-time' } }, required: ['text'] } }]),
+      input: [{ role: 'user', content: [{ type: 'input_text', text: 'Today is 2026-11-29. I will call my mum tomorrow at 6pm, please track that.' }] }] };
+    const r = await fetch(OPENAI + '/responses', { method: 'POST', headers: H, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const j = await r.json().catch(() => ({}));
+    const fc = (j.output || []).find(o => o.type === 'function_call');
+    out.responses = r.ok ? 'ok' : 'http_' + r.status + (j.error && j.error.code ? ':' + j.error.code : '');
+    out.tool_call = fc ? { name: fc.name, args: (() => { try { return JSON.parse(fc.arguments); } catch (e) { return null; } })() } : null;
+    out.reasoning_tokens = j.usage && j.usage.output_tokens_details ? j.usage.output_tokens_details.reasoning_tokens : null;
+  } catch (e) { out.responses = 'error:' + e.message; }
+  let secret = null;
+  try { // 3. Realtime client secret
+    const o = await realtimeSecret({ instructions: 'You are Freya, a warm assistant. Keep replies to one short sentence.', tools: [{ name: 'track_commitment', description: 'Track a commitment.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } }] });
+    secret = o.token; out.realtime_secret = /^ek_/.test(secret) ? 'ok' : 'unexpected_format';
+  } catch (e) { out.realtime_secret = e.message; }
+  if (secret && typeof WebSocket === 'function') { // 4. live voice session with that secret: text in, speech + transcript out
+    out.voice = await new Promise(done => {
+      const v = { connected: false, audio_bytes: 0, transcript: '', tool_call: null };
+      const ws = new WebSocket('wss://api.openai.com/v1/realtime?model=' + encodeURIComponent(M.realtime()), ['realtime', 'openai-insecure-api-key.' + secret]);
+      const end = why => { v.end = why; try { ws.close(); } catch (e) {} done(v); };
+      const timer = setTimeout(() => end('timeout'), 20000);
+      ws.onerror = () => { clearTimeout(timer); end('ws_error'); };
+      ws.onmessage = ev => { let e; try { e = JSON.parse(ev.data); } catch (x) { return; }
+        if (e.type === 'session.created') { v.connected = true; ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say hello to Eesah in one short sentence.' }] } })); ws.send(JSON.stringify({ type: 'response.create' })); }
+        else if (e.type === 'response.output_audio.delta' || e.type === 'response.audio.delta') v.audio_bytes += Math.floor((e.delta || '').length * 3 / 4);
+        else if (e.type === 'response.output_audio_transcript.delta' || e.type === 'response.audio_transcript.delta') v.transcript += e.delta || '';
+        else if (e.type === 'error') { v.error = e.error && (e.error.code || e.error.message); clearTimeout(timer); end('error'); }
+        else if (e.type === 'response.done') { v.status = e.response && e.response.status; clearTimeout(timer); end('done'); } };
+    });
+  }
+  out.ms = Date.now() - t0;
+  return out;
+}
+
+module.exports = { health, provider, respond, realtimeSecret, toJsonSchema, toTools, M };

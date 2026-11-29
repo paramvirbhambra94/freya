@@ -43,6 +43,14 @@ module.exports = withUser(async (req, res) => {
   const action = req.query.action;
   const W = await import('@simplewebauthn/server');
   try {
+    // Public OpenAI self-test (booleans + model names only, no user data); once per 10 minutes, then cached answer only.
+    if (action === 'ai-health') {
+      const D = require('../_db'); const AI = require('../_ai');
+      const key = 'ai_health:' + Math.floor(Date.now() / 6e5);
+      const got = await D.runAs(D.ownerCtx(), () => D.db('notifications_sent?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: { key } })).catch(() => null);
+      if (!got || !got.length) return res.status(429).json({ provider: AI.provider(), throttled: true });
+      return res.status(200).json(await AI.health());
+    }
     if (action === 'status') {
       const u = me();
       return res.status(200).json({ enrolled: (await passkeyCount()) > 0, authed: authed(), user: u.uid ? { name: u.name, first: u.first || firstName(u.name), owner: isOwner(), role: u.role } : null });
