@@ -29,6 +29,7 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
   p.on('pageerror', e => errs.push(e.message));
   let tokenBody = null;
   await p.route('**/api/token**', async r => { tokenBody = r.request().postData(); await r.fulfill({ json: { provider: 'openai', token: 'ek_test_secret', model: 'gpt-realtime-test', voice: 'marin', mode: 'companion', brief: false, debrief: null, memory: true, last: null } }); });
+  const mem = []; p.on('request', r => { if (r.url().includes('/api/memory') && r.method() === 'POST') { try { mem.push(JSON.parse(r.postData())); } catch (e) {} } });
   await p.goto(BASE, { waitUntil: 'load' }); await p.waitForTimeout(2000);
   await p.evaluate(() => document.querySelector('#n-nav [data-page=chat]').click()); await p.waitForTimeout(800);
   await p.click('#orb'); await p.waitForFunction(() => window.__oa.sock && window.__oa.sock.readyState === 1, null, { timeout: 10000 }).catch(() => {});
@@ -75,6 +76,9 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
   const txt = await p.evaluate(() => window.__oa.sent.filter(m => m.type === 'conversation.item.create' && m.item.role === 'user').map(m => m.item.content[0].text));
   ok(txt.some(t => t === 'What is on today?'), 'typed text reaches Realtime', JSON.stringify(txt.slice(-2)));
   await p.evaluate(() => window.__oa.sock.push({ type: 'response.done', response: { status: 'completed' } }));
+  await p.waitForTimeout(2500);
+  const turns = mem.filter(m => m.action === 'turns').flatMap(m => m.turns || []);
+  ok(turns.some(t => t.role === 'user' && /call mum/.test(t.text)) && turns.some(t => t.role !== 'user' && /track that/.test(t.text)), 'both sides of the conversation saved to memory (continuity across providers)', JSON.stringify(turns.map(t => t.role + ':' + t.text.slice(0, 30))));
   ok(!errs.length, 'no page errors', errs.join(' | '));
   console.log(`${pass}/${pass + fail} passed`); await b.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
