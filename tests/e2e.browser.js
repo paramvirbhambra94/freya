@@ -67,6 +67,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(!(await op.evaluate(() => document.body.classList.contains('tester'))), 'owner: no tester restrictions on his screen');
   await op.click('#n-settings'); await op.waitForSelector('#nx-testers', { timeout: 5000 }).catch(() => {});
   ok(await visible(op, '#nx-testers'), 'owner: Settings shows the Testers card');
+  if (await op.$('#nx-testers.nx-collapsed')) await op.click('#nx-testers .nx-card-h'); // Settings cards start collapsed
   await op.fill('#nx-invn', NAME); await op.click('#nx-invf button');
   await op.waitForSelector('#nx-invl', { timeout: 5000 }).catch(() => {});
   const link = (await op.textContent('#nx-invl').catch(() => '')).trim();
@@ -174,6 +175,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   // ---------- owner revokes ----------
   await op.reload(); await op.waitForTimeout(1200); await op.click('#n-settings'); await op.waitForTimeout(1500);
   op.on('dialog', d => d.accept());
+  if (await op.$('#nx-testers.nx-collapsed')) await op.click('#nx-testers .nx-card-h');
   const li = op.locator('#nx-users li', { hasText: NAME }); await li.locator('[data-revoke]').click(); await op.waitForTimeout(1200);
   ok(/Switched off/.test(await li.textContent()), 'owner: tester shows as switched off');
   await new Promise(r => setTimeout(r, 21000)); // the server caches account status for up to 20 s per instance

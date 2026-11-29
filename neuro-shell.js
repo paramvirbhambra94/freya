@@ -218,6 +218,22 @@
     $('nx-fut').onclick = () => go('futures');
     $('nx-hist').onclick = () => { if (!$('hist').hidden) $('hist').click(); else say('History appears once you are unlocked.'); };
     $('nx-cam').onclick = () => { if (window.freyaEyes && $('eye')) $('eye').click(); };
+    loadAware();
+  }
+  // What Freya is holding in mind right now (from the same evidence as the briefing); tap one to talk it through.
+  async function loadAware() {
+    const sec = document.createElement('section'); sec.className = 'nx-aware'; sec.id = 'nx-aware'; sec.setAttribute('aria-label', "On Freya's mind"); root.appendChild(sec);
+    try {
+      const d = await api('neuro=briefing'); if (!$('nx-aware')) return;
+      if (d.private) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Private mode · hidden.</p>'; return; }
+      const rank = { risk: 0, warn: 1, info: 2 }, icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
+      const items = (d.items || []).slice().sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3)).slice(0, 3);
+      const link = (d.links || [])[0];
+      if (!items.length && !link) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Nothing pressing. Tell her what you are working on and she will keep track.</p>'; return; }
+      sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p>' + items.map((i, n) => `<button class="nx-aw ${esc(i.level || '')}" data-n="${n}"><b aria-hidden="true">${icon[i.domain] || '•'}</b><span>${esc(i.text)}</span></button>`).join('') +
+        (link ? `<button class="nx-aw link-row" data-l="1"><b aria-hidden="true">⟷</b><span>${esc(link.text)}<small>Pattern, inferred</small></span></button>` : '');
+      sec.querySelectorAll('.nx-aw').forEach(b => b.onclick = () => { const t = b.dataset.l ? link.text + ' (an inferred pattern, not a certainty)' : items[+b.dataset.n].text; window.freyaCue && freyaCue('He tapped this on his Freya screen and wants to talk it through briefly: "' + t.replace(/"/g, "'") + '". Start with the one thing that matters, then ask what he wants to do.'); });
+    } catch (e) { sec.remove(); }
   }
 
   // ---------------- life spaces ----------------
@@ -226,12 +242,11 @@
     ...(isOwner() ? [['finance', '£', 'Finance', 'Saver · accountant · decisions']] : []),
     ['mind', prefs.islamicMode ? '☾' : '◈', prefs.islamicMode ? 'Mind & Deen' : 'Mind', prefs.islamicMode ? 'Salah · wisdom · wellbeing' : 'Wellbeing · sleep · habits'],
     ['connect', '◎', 'Connect', 'Communication coach'],
-    ['work', '▤', 'Work', 'Today · decisions · focus'],
-    ['vault', '◇', 'Vault', 'Your trajectory']
-  ];
+    ['work', '▤', 'Work', 'Today · decisions · focus']
+  ]; // Vault lives in the bottom bar only (no duplicate tile here)
   function renderLife() {
     root.innerHTML = `<section class="nx-spaces">${SPACES().map(s => `<button data-space="${s[0]}"><i>${s[1]}</i><strong>${esc(s[2])}</strong><small>${esc(s[3])}</small></button>`).join('')}</section>`;
-    root.querySelectorAll('[data-space]').forEach(b => b.onclick = () => b.dataset.space === 'vault' ? setPage('vault') : openSpace(b.dataset.space));
+    root.querySelectorAll('[data-space]').forEach(b => b.onclick = () => openSpace(b.dataset.space));
   }
   const openSec = k => { closeSheet(); if (window.freyaSections) freyaSections.open(k); };
   function openSpace(k) {

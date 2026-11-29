@@ -45,7 +45,7 @@ async function capCheck() {
 const safetyId = () => { const c = current() || {}; return require('crypto').createHash('sha256').update('neuro|' + (c.uid || 'anon')).digest('hex').slice(0, 64); };
 
 // Responses API: parts = [{ text } | { inline_data|inlineData: { mime_type|mimeType, data } }], schema = Gemini-style or null.
-async function respond(parts, schema, { timeout = 30000, maxTokens } = {}) {
+async function respond(parts, schema, { timeout = 30000, maxTokens, reason } = {}) {
   await capCheck();
   const content = parts.map(p => {
     if (p.text != null) return { type: 'input_text', text: String(p.text) };
@@ -53,7 +53,7 @@ async function respond(parts, schema, { timeout = 30000, maxTokens } = {}) {
     const mime = d.mime_type || d.mimeType || 'image/jpeg';
     return /^image\//.test(mime) ? { type: 'input_image', image_url: `data:${mime};base64,${d.data}` } : { type: 'input_file', filename: 'upload', file_data: `data:${mime};base64,${d.data}` };
   }).filter(Boolean);
-  const body = { model: M.text(), input: [{ role: 'user', content }], max_output_tokens: maxTokens || MAX_OUT(), store: false,
+  const body = { model: M.text(), input: [{ role: 'user', content }], max_output_tokens: (maxTokens || MAX_OUT()) * (reason === 'high' ? 3 : 1), store: false, reasoning: { effort: reason || process.env.AI_REASONING || 'low' },
     ...(schema ? { text: { format: { type: 'json_schema', name: 'freya_output', schema: toJsonSchema(schema), strict: false } } } : {}) };
   const r = await fetch(OPENAI + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'content-type': 'application/json', 'OpenAI-Safety-Identifier': safetyId() }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
   const j = await r.json().catch(() => ({}));

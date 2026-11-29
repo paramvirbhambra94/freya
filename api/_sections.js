@@ -91,12 +91,12 @@ const DEFAULTS = {
 };
 
 // ---------------- Gemini helpers ----------------
-async function gen(parts, schema, { models = ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout = 25000, temperature = 0.6 } = {}) {
+async function gen(parts, schema, { models = ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout = 25000, temperature = 0.6, reason } = {}) {
   const key = process.env.GEMINI_API_KEY;
   parts = WHO.personalizeAll(parts); // other accounts: none of the owner's name/work/masjid in their prompts
   if (WHO.genderNote()) parts = [{ text: WHO.genderNote() }, ...parts]; // ...and no assumed gender
   const AI = require('./_ai');
-  if (AI.provider() === 'openai') { try { return await AI.respond(parts, schema, { timeout }); } catch (e) { if (e.message === 'ai_daily_cap') throw e; console.warn('openai failed, Gemini fallback:', e.message); } }
+  if (AI.provider() === 'openai') { try { return await AI.respond(parts, schema, { timeout: Math.min(50000, Math.max(timeout, 30000)), reason }); } catch (e) { if (e.message === 'ai_daily_cap') throw e; console.warn('openai failed, Gemini fallback:', e.message); } }
   const body = JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature, ...(schema ? { responseMimeType: 'application/json', responseSchema: schema } : {}) } });
   if (!key) throw new Error('no_gemini_key');
   let last = 'gemini_failed';

@@ -161,7 +161,7 @@ RULES: Never present a simulated outcome as a prediction or guarantee; say "on t
 DECISION: ${question}
 HIS DATA (numbered facts):
 ${g.facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
-NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4 });
+NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], timeout: 45000, temperature: 0.4, reason: 'medium' });
   const v = validate(raw, g.facts);
   if (!v.routes.length) return { ok: false, error: 'Freya could not model routes for that. Try saying the decision another way.' };
   const levers = FM.normLevers(b.levers, v.defaults);

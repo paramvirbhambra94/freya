@@ -30,15 +30,20 @@ class OAISock {
   recv(e) {
     switch (e.type) {
       case 'session.created': case 'session.updated': if (!this.ready) { this.ready = true; this.emit({ setupComplete: {} }); } break;
-      case 'input_audio_buffer.speech_started': this.emit({ serverContent: { interrupted: true } }); break;
+      case 'input_audio_buffer.speech_started': this.truncate(); this.emit({ serverContent: { interrupted: true } }); break;
+      case 'input_audio_buffer.speech_stopped': setBusy(true); break; // orb: thinking while her reply forms
+      case 'response.created': setBusy(true); break;
+      case 'response.output_item.added': if (e.item && e.item.type === 'message') { this.cur = { id: e.item.id, t0: 0, ms: 0 }; } break;
       case 'conversation.item.input_audio_transcription.completed': if (e.transcript) this.emit({ serverContent: { inputTranscription: { text: e.transcript } } }); break;
-      case 'response.output_audio.delta': this.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: e.delta } }] } } }); break;
+      case 'response.output_audio.delta': if (this.cur) { if (!this.cur.t0) this.cur.t0 = performance.now(); this.cur.ms += (e.delta || '').length * 3 / 4 / 48; } this.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: e.delta } }] } } }); break;
       case 'response.output_audio_transcript.delta': this.emit({ serverContent: { outputTranscription: { text: e.delta } } }); break;
       case 'response.function_call_arguments.done': { let args = {}; try { args = JSON.parse(e.arguments || '{}'); } catch (x) {} this.pend.push({ id: e.call_id, name: e.name, args }); break; }
-      case 'response.done': if (this.pend.length) this.emit({ toolCall: { functionCalls: this.pend.splice(0) } }); else this.emit({ serverContent: { turnComplete: true } }); break;
-      case 'error': console.warn('realtime:', e.error && e.error.message); break;
+      case 'response.done': if (this.cur && this.cur.ms) this.cur.done = true; if (this.pend.length) this.emit({ toolCall: { functionCalls: this.pend.splice(0) } }); else this.emit({ serverContent: { turnComplete: true } }); break;
+      case 'error': console.warn('realtime:', e.error && e.error.message); if (e.error && /expired|invalid_api_key|session/.test(e.error.code || '')) this.close(4000, 'realtime_' + e.error.code); break;
     }
   }
+  // Barge-in: tell the server how much of her reply was actually heard, so her memory of the turn matches what he heard.
+  truncate() { const c = this.cur; this.cur = null; if (!c || !c.t0) return; const heard = Math.max(0, Math.min(c.ms, performance.now() - c.t0)); if (heard >= c.ms - 50) return; this.out({ type: 'conversation.item.truncate', item_id: c.id, content_index: 0, audio_end_ms: Math.floor(heard) }); }
   say(text, respond) { this.out({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }); if (respond) this.out({ type: 'response.create' }); }
   image(data, mime) { if (Date.now() - this.lastImg < 2000) return; this.lastImg = Date.now(); this.out({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: `data:${mime || 'image/jpeg'};base64,${data}` }] } }); }
   send(d) {

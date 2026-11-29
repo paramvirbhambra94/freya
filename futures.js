@@ -177,7 +177,7 @@
     out.push({ k: 'compare', title: 'Side by side', say: n.comparison });
     out.push({ k: 'evidence', title: 'The evidence', say: n.evidence });
     out.push({ k: 'levers', title: 'What if…', say: n.levers });
-    out.push({ k: 'verdict', title: 'The one that wins', say: (r.verdict || {}).why && n.verdict });
+    out.push({ k: 'verdict', title: 'The strongest route on the evidence', say: (r.verdict || {}).why && n.verdict });
     return out;
   }
   const simOf = name => S.sim && S.sim.routes.find(x => x.name === name);
@@ -329,7 +329,7 @@
   }
   function slVerdict(r) {
     const v = r.verdict || {}, sm = simOf(v.route) || {}, u = r.metric.unit;
-    return `<div class="fx-win"><p class="fx-k">The one that wins</p><h2>${esc(v.route)}</h2><p class="fx-stat">${sm.p_success != null ? `<b>${sm.p_success}%</b> chance · likely <b>${fmtV(sm.p50, u)}</b> · ` : ''}${esc(v.confidence)} confidence</p></div>
+    return `<div class="fx-win"><p class="fx-k">The strongest route on the evidence</p><h2>${esc(v.route)}</h2><p class="fx-stat">${sm.p_success != null ? `<b>${sm.p_success}%</b> chance · likely <b>${fmtV(sm.p50, u)}</b> · ` : ''}${esc(v.confidence)} confidence</p></div>
       <p class="fx-lead">${esc(v.why)}</p>
       ${S.sim.winner !== v.route ? `<p class="fx-warn">At these lever settings the simulation ranks ${esc(S.sim.winner)} first. That is the honest model result; Freya’s pick weighs things the numbers can’t.</p>` : ''}
       <p class="fx-k2">First three steps</p><ol class="fx-steps">${(v.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>

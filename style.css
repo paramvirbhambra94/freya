@@ -1167,3 +1167,13 @@ body[data-fx=deck] .fx-count,body[data-fx=clarify] .fx-count,body[data-fx=histor
 .nx-coll>.nx-card-h{cursor:pointer;min-height:44px}.nx-coll>.nx-card-h::after{content:'▾';color:var(--sil);margin-left:auto;padding-left:8px;transition:transform .2s}
 .nx-coll.nx-collapsed>.nx-card-h::after{transform:rotate(-90deg)}.nx-coll.nx-collapsed>:not(.nx-card-h){display:none!important}
 body[data-neuro-page=futures] #textbar{display:none!important}
+@media (max-width:899px){.nx-spaces button:last-child:nth-child(odd){grid-column:1/-1}}
+/* Freya screen: bigger living entity + "On Freya's mind" so the space is used */
+body:not(.mini)[data-neuro-page=chat] .stage{width:clamp(220px,min(74vw,40dvh),380px);height:clamp(220px,min(74vw,40dvh),380px)}
+.nx-aware{display:grid;gap:8px;margin-top:14px;width:100%}
+.nx-aware .nx-k{margin:0 2px 2px}
+.nx-aw{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:center;text-align:left;width:100%;padding:12px 14px;border-radius:14px;background:#0f1a2b;border:1px solid #1d2c44;color:var(--ice,#e6f1ff);font:inherit;font-size:14px;line-height:1.35;cursor:pointer}
+.nx-aw b{color:var(--teal,#37d6cf);font-weight:400;text-align:center}.nx-aw small{display:block;color:var(--sil,#8fa3bf);font-size:12px;margin-top:2px}
+.nx-aw.risk{border-color:#ff8a8a55}.nx-aw.warn{border-color:#ffc86b55}.nx-aw:active{transform:scale(.99)}
+.nx-aware .nx-aw{justify-content:stretch;text-align:left!important}.nx-aware .nx-aw span{text-align:left;justify-self:start}
+#nx-root .nx-aware .nx-aw{max-width:none}#nx-root .nx-aware .nx-aw span{display:block;width:100%;text-align:left}
