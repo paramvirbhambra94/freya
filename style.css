@@ -1178,3 +1178,4 @@ body:not(.mini)[data-neuro-page=chat] .stage{width:clamp(220px,min(74vw,40dvh),3
 .nx-aware .nx-aw{justify-content:stretch;text-align:left!important}.nx-aware .nx-aw span{text-align:left;justify-self:start}
 #nx-root .nx-aware .nx-aw{max-width:none}#nx-root .nx-aware .nx-aw span{display:block;width:100%;text-align:left}
 .nx-aw.watch,.nx-aw.high{border-color:#ffc86b55}
+.fx-kv{list-style:none;padding:0;margin:0 0 6px;display:grid;gap:6px}.fx-kv li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:10px 12px;border-radius:12px;background:#0f1a2b;border:1px solid #1d2c44;font-size:14px}.fx-kv li span{color:var(--sil,#8fa3bf);font-size:13px}

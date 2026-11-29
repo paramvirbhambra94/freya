@@ -1,1 +1,303 @@
-{"ok":true,"id":"a64250bf-1f0f-4e3c-916a-52168405fde2","created_at":"2026-11-28T13:53:22.649Z","v":2,"question":"Should I go freelance?","framing":"Go freelance or stay?","metric":{"label":"Money position after 12 months","unit":"£"},"scanned":[{"name":"Freelance on the side","kept":true,"reason":"low risk"},{"name":"Quit and go full time","kept":true,"reason":"big upside"},{"name":"Stay put","kept":true,"reason":"baseline"},{"name":"Crypto","kept":false,"reason":"gambling"}],"routes":[{"name":"Freelance on the side","summary":"","risk":30,"reward":60,"time_label":"6-9 months","months_to_result":9,"demands":["Evenings"],"hours_per_week":12,"savings_per_month":0,"p_success":0.55,"success_value":9000,"fail_value":-500,"volatility":0.4,"likely":"ok","upside":"up","downside":"down","say":"Spoken.","claims":[{"text":"He sleeps 6h","kind":"fact","confidence":"high","would_change":"x","evidence":[{"id":"F1","source":"answers","label":"Your answers just now","text":"Hours? → 15 a week"}],"sources":["Your answers just now"],"note":null},{"text":"Clients will pay £400/day","kind":"assumption","confidence":"medium","would_change":"a quote","evidence":[],"sources":[],"note":"Not backed by your data, so shown as an assumption."},{"text":"I think this suits him","kind":"opinion","confidence":"medium","would_change":"y","evidence":[],"sources":[],"note":null}]},{"name":"Quit and go full time","summary":"","risk":50,"reward":60,"time_label":"6-9 months","months_to_result":12,"demands":["Evenings"],"hours_per_week":45,"savings_per_month":800,"p_success":0.35,"success_value":30000,"fail_value":-12000,"volatility":0.6,"likely":"ok","upside":"up","downside":"down","say":"Spoken.","claims":[{"text":"He sleeps 6h","kind":"fact","confidence":"high","would_change":"x","evidence":[{"id":"F1","source":"answers","label":"Your answers just now","text":"Hours? → 15 a week"}],"sources":["Your answers just now"],"note":null},{"text":"Clients will pay £400/day","kind":"assumption","confidence":"medium","would_change":"a quote","evidence":[],"sources":[],"note":"Not backed by your data, so shown as an assumption."},{"text":"I think this suits him","kind":"opinion","confidence":"medium","would_change":"y","evidence":[],"sources":[],"note":null}]},{"name":"Stay put","summary":"","risk":70,"reward":60,"time_label":"6-9 months","months_to_result":1,"demands":["Evenings"],"hours_per_week":0,"savings_per_month":0,"p_success":0.9,"success_value":0,"fail_value":-1000,"volatility":0.1,"likely":"ok","upside":"up","downside":"down","say":"Spoken.","claims":[{"text":"He sleeps 6h","kind":"fact","confidence":"high","would_change":"x","evidence":[{"id":"F1","source":"answers","label":"Your answers just now","text":"Hours? → 15 a week"}],"sources":["Your answers just now"],"note":null},{"text":"Clients will pay £400/day","kind":"assumption","confidence":"medium","would_change":"a quote","evidence":[],"sources":[],"note":"Not backed by your data, so shown as an assumption."},{"text":"I think this suits him","kind":"opinion","confidence":"medium","would_change":"y","evidence":[],"sources":[],"note":null}]}],"defaults":{"hours_per_week":10,"savings_per_month":200,"timeline_months":12,"risk_appetite":40},"verdict":{"route":"Freelance on the side","why":"Because.","steps":["a","b","c"],"would_change":"Savings","confidence":"medium"},"missing":["Client pipeline","No bank connection, so money routes use your answers and general knowledge only","No calendar data for the next two weeks","Freya has no saved memories about you yet"],"narration":{"scan":"s","narrowing":"n","comparison":"c","evidence":"e","levers":"l","verdict":"v"},"answers":[{"q":"Hours?","a":"15 a week"}],"facts":[{"id":"F1","source":"answers","text":"Hours? → 15 a week"}],"facts_considered":1,"sources_used":[],"sim":{"runs_total":6000,"runs_per_route":2000,"winner":"Freelance on the side","levers":{"hours_per_week":10,"savings_per_month":200,"timeline_months":12,"risk_appetite":40}},"bank_runs":0,"simulated_futures":6000,"scanned_count":4,"model_agrees":true,"disclaimer":"Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated."}
+{
+ "ok": true,
+ "id": "a64250bf-1f0f-4e3c-916a-52168405fde2",
+ "created_at": "2026-11-28T13:53:22.649Z",
+ "v": 2,
+ "question": "Should I go freelance?",
+ "framing": "Go freelance or stay?",
+ "metric": {
+  "label": "Money position after 12 months",
+  "unit": "\u00a3"
+ },
+ "scanned": [
+  {
+   "name": "Freelance on the side",
+   "kept": true,
+   "reason": "low risk"
+  },
+  {
+   "name": "Quit and go full time",
+   "kept": true,
+   "reason": "big upside"
+  },
+  {
+   "name": "Stay put",
+   "kept": true,
+   "reason": "baseline"
+  },
+  {
+   "name": "Crypto",
+   "kept": false,
+   "reason": "gambling"
+  }
+ ],
+ "routes": [
+  {
+   "name": "Freelance on the side",
+   "summary": "",
+   "risk": 30,
+   "reward": 60,
+   "time_label": "6-9 months",
+   "months_to_result": 9,
+   "demands": [
+    "Evenings"
+   ],
+   "hours_per_week": 12,
+   "savings_per_month": 0,
+   "p_success": 0.55,
+   "success_value": 9000,
+   "fail_value": -500,
+   "volatility": 0.4,
+   "likely": "ok",
+   "upside": "up",
+   "downside": "down",
+   "say": "Spoken.",
+   "claims": [
+    {
+     "text": "He sleeps 6h",
+     "kind": "fact",
+     "confidence": "high",
+     "would_change": "x",
+     "evidence": [
+      {
+       "id": "F1",
+       "source": "answers",
+       "label": "Your answers just now",
+       "text": "Hours? \u2192 15 a week"
+      }
+     ],
+     "sources": [
+      "Your answers just now"
+     ],
+     "note": null
+    },
+    {
+     "text": "Clients will pay \u00a3400/day",
+     "kind": "assumption",
+     "confidence": "medium",
+     "would_change": "a quote",
+     "evidence": [],
+     "sources": [],
+     "note": "Not backed by your data, so shown as an assumption."
+    },
+    {
+     "text": "I think this suits him",
+     "kind": "opinion",
+     "confidence": "medium",
+     "would_change": "y",
+     "evidence": [],
+     "sources": [],
+     "note": null
+    }
+   ],
+   "p_basis": "Typical first-year survival for small online businesses, adjusted for your 5 free hours (F3)."
+  },
+  {
+   "name": "Quit and go full time",
+   "summary": "",
+   "risk": 50,
+   "reward": 60,
+   "time_label": "6-9 months",
+   "months_to_result": 12,
+   "demands": [
+    "Evenings"
+   ],
+   "hours_per_week": 45,
+   "savings_per_month": 800,
+   "p_success": 0.35,
+   "success_value": 30000,
+   "fail_value": -12000,
+   "volatility": 0.6,
+   "likely": "ok",
+   "upside": "up",
+   "downside": "down",
+   "say": "Spoken.",
+   "claims": [
+    {
+     "text": "He sleeps 6h",
+     "kind": "fact",
+     "confidence": "high",
+     "would_change": "x",
+     "evidence": [
+      {
+       "id": "F1",
+       "source": "answers",
+       "label": "Your answers just now",
+       "text": "Hours? \u2192 15 a week"
+      }
+     ],
+     "sources": [
+      "Your answers just now"
+     ],
+     "note": null
+    },
+    {
+     "text": "Clients will pay \u00a3400/day",
+     "kind": "assumption",
+     "confidence": "medium",
+     "would_change": "a quote",
+     "evidence": [],
+     "sources": [],
+     "note": "Not backed by your data, so shown as an assumption."
+    },
+    {
+     "text": "I think this suits him",
+     "kind": "opinion",
+     "confidence": "medium",
+     "would_change": "y",
+     "evidence": [],
+     "sources": [],
+     "note": null
+    }
+   ],
+   "p_basis": "Typical first-year survival for small online businesses, adjusted for your 5 free hours (F3)."
+  },
+  {
+   "name": "Stay put",
+   "summary": "",
+   "risk": 70,
+   "reward": 60,
+   "time_label": "6-9 months",
+   "months_to_result": 1,
+   "demands": [
+    "Evenings"
+   ],
+   "hours_per_week": 0,
+   "savings_per_month": 0,
+   "p_success": 0.9,
+   "success_value": 0,
+   "fail_value": -1000,
+   "volatility": 0.1,
+   "likely": "ok",
+   "upside": "up",
+   "downside": "down",
+   "say": "Spoken.",
+   "claims": [
+    {
+     "text": "He sleeps 6h",
+     "kind": "fact",
+     "confidence": "high",
+     "would_change": "x",
+     "evidence": [
+      {
+       "id": "F1",
+       "source": "answers",
+       "label": "Your answers just now",
+       "text": "Hours? \u2192 15 a week"
+      }
+     ],
+     "sources": [
+      "Your answers just now"
+     ],
+     "note": null
+    },
+    {
+     "text": "Clients will pay \u00a3400/day",
+     "kind": "assumption",
+     "confidence": "medium",
+     "would_change": "a quote",
+     "evidence": [],
+     "sources": [],
+     "note": "Not backed by your data, so shown as an assumption."
+    },
+    {
+     "text": "I think this suits him",
+     "kind": "opinion",
+     "confidence": "medium",
+     "would_change": "y",
+     "evidence": [],
+     "sources": [],
+     "note": null
+    }
+   ],
+   "p_basis": "Typical first-year survival for small online businesses, adjusted for your 5 free hours (F3)."
+  }
+ ],
+ "defaults": {
+  "hours_per_week": 10,
+  "savings_per_month": 200,
+  "timeline_months": 12,
+  "risk_appetite": 40
+ },
+ "verdict": {
+  "route": "Freelance on the side",
+  "why": "Because.",
+  "steps": [
+   "a",
+   "b",
+   "c"
+  ],
+  "would_change": "Savings",
+  "confidence": "medium"
+ },
+ "missing": [
+  "Client pipeline",
+  "No bank connection, so money routes use your answers and general knowledge only",
+  "No calendar data for the next two weeks",
+  "Freya has no saved memories about you yet"
+ ],
+ "narration": {
+  "scan": "s",
+  "narrowing": "n",
+  "comparison": "c",
+  "evidence": "e",
+  "levers": "l",
+  "verdict": "v"
+ },
+ "answers": [
+  {
+   "q": "Hours?",
+   "a": "15 a week"
+  }
+ ],
+ "facts": [
+  {
+   "id": "F1",
+   "source": "answers",
+   "text": "Hours? \u2192 15 a week"
+  }
+ ],
+ "facts_considered": 1,
+ "sources_used": [],
+ "sim": {
+  "runs_total": 6000,
+  "runs_per_route": 2000,
+  "winner": "Freelance on the side",
+  "levers": {
+   "hours_per_week": 10,
+   "savings_per_month": 200,
+   "timeline_months": 12,
+   "risk_appetite": 40
+  }
+ },
+ "bank_runs": 0,
+ "simulated_futures": 6000,
+ "scanned_count": 4,
+ "model_agrees": true,
+ "disclaimer": "Scenario modelling from your data and stated assumptions, not a prediction. Every count shown is runs actually simulated.",
+ "reality_check": "You hope to replace your salary in 6 months on 5 hours a week; your calendar shows 5 free hours, and most side businesses take 12+ months at that pace.",
+ "key_variables": [
+  {
+   "key": "hours_per_week",
+   "label": "Hours a week",
+   "unit": "h",
+   "from": 0,
+   "to": 20,
+   "p_low": 10.8,
+   "p_high": 36.3,
+   "p_base": 17.7,
+   "swing": 25.5
+  },
+  {
+   "key": "savings_per_month",
+   "label": "Put aside a month",
+   "unit": "\u00a3",
+   "from": 0,
+   "to": 850,
+   "p_low": 9,
+   "p_high": 30.5,
+   "p_base": 17.7,
+   "swing": 21.5
+  }
+ ]
+}

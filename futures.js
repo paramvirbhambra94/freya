@@ -265,7 +265,8 @@
     const x = r.routes[s.i], sm = simOf(x.name) || {}, u = r.metric.unit, win = (r.verdict || {}).route === x.name;
     const bar = v => `<span class="fx-meter"><i style="width:${v}%"></i></span>`;
     return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2><p class="fx-lead">${esc(x.summary)}</p>
-      <div class="fx-tiles"><div><small>Risk</small><b>${x.risk}<span>/100</span></b>${bar(x.risk)}</div><div><small>Reward</small><b>${x.reward}<span>/100</span></b>${bar(x.reward)}</div><div><small>Time</small><b class="t">${esc(x.time_label || Math.round(x.months_to_result) + ' months')}</b></div><div><small>Chance</small><b>${sm.p_success != null ? sm.p_success : '–'}<span>%</span></b>${bar(sm.p_success || 0)}</div></div>
+      <div class="fx-tiles"><div><small>Risk</small><b>${x.risk}<span>/100</span></b>${bar(x.risk)}</div><div><small>Reward</small><b>${x.reward}<span>/100</span></b>${bar(x.reward)}</div><div><small>Time</small><b class="t">${esc(x.time_label || Math.round(x.months_to_result) + ' months')}</b></div><div><small>Runs that work</small><b>${sm.p_success != null ? sm.p_success : '–'}<span>%</span></b>${bar(sm.p_success || 0)}</div></div>
+      ${x.p_basis ? `<p class="fx-small"><b>That chance rests on:</b> ${esc(x.p_basis)}</p>` : ''}
       <p class="fx-k2">What it demands from you</p><ul class="fx-dem">${x.demands.map(d => `<li>${esc(d)}</li>`).join('')}${x.hours_per_week ? `<li>About ${fmtN(x.hours_per_week)} hours a week</li>` : ''}${x.savings_per_month ? `<li>About £${fmtN(x.savings_per_month)} a month</li>` : ''}</ul>
       <p class="fx-k2">Likely outcome · ${esc(r.metric.label)}</p>
       <div class="fx-out"><div class="fx-nums"><span><small>Bad case</small>${fmtV(sm.p10, u)}</span><span class="m"><small>Likely</small>${fmtV(sm.p50, u)}</span><span><small>Good case</small>${fmtV(sm.p90, u)}</span></div>${rangeBar(sm, u, win)}${hist(sm)}<p class="fx-small">${fmtN(sm.runs)} simulated futures · 10th to 90th percentile shown. ${esc(x.likely)}</p></div>
@@ -327,11 +328,14 @@
     });
     el.querySelector('#fx-lvreset').onclick = () => rerun(S.res.defaults, true);
   }
+  const fmtL = (v, u) => u === '£' ? '£' + fmtN(v) : u === '%' ? Math.round(v) + '%' : fmtN(v) + (u === 'h' ? 'h/wk' : u === 'mo' ? ' mo' : '');
   function slVerdict(r) {
     const v = r.verdict || {}, sm = simOf(v.route) || {}, u = r.metric.unit;
-    return `<div class="fx-win"><p class="fx-k">The strongest route on the evidence</p><h2>${esc(v.route)}</h2><p class="fx-stat">${sm.p_success != null ? `<b>${sm.p_success}%</b> chance · likely <b>${fmtV(sm.p50, u)}</b> · ` : ''}${esc(v.confidence)} confidence</p></div>
+    return `<div class="fx-win"><p class="fx-k">The strongest route on the evidence</p><h2>${esc(v.route)}</h2><p class="fx-stat">${sm.p_success != null ? `<b>${sm.p_success}%</b> of simulated runs work out · likely <b>${fmtV(sm.p50, u)}</b> · ` : ''}${esc(v.confidence)} confidence</p></div>
       <p class="fx-lead">${esc(v.why)}</p>
       ${S.sim.winner !== v.route ? `<p class="fx-warn">At these lever settings the simulation ranks ${esc(S.sim.winner)} first. That is the honest model result; Freya’s pick weighs things the numbers can’t.</p>` : ''}
+      ${r.reality_check ? `<p class="fx-warn"><b>Reality check:</b> ${esc(r.reality_check)}</p>` : ''}
+      ${(r.key_variables || []).length ? `<p class="fx-k2">What moves this most</p><ul class="fx-kv">${r.key_variables.map(k => `<li><strong>${esc(k.label)}</strong><span>${esc(fmtL(k.from, k.unit))} → ${esc(fmtL(k.to, k.unit))}: ${k.p_low}% → ${k.p_high}% of runs work</span></li>`).join('')}</ul><p class="fx-small">Measured by re-running the simulation with each lever lower and higher.</p>` : ''}
       <p class="fx-k2">First three steps</p><ol class="fx-steps">${(v.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
       <p class="fx-small"><b>Would change my mind:</b> ${esc(v.would_change)}</p>
       <div class="fx-save" id="fx-save">${saveBlock()}</div>`;
@@ -450,7 +454,7 @@
         const answers = Array.isArray(a.answers) ? a.answers : [];
         const r = await build(String(a.question || S.q), answers);
         if (!r) return 'Already building; wait for it.';
-        return JSON.stringify({ shown_on_screen: true, slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), metric: r.metric, routes: r.routes.map(x => { const sm = simOf(x.name) || {}; return { name: x.name, risk: x.risk, reward: x.reward, time: x.time_label, demands: x.demands, chance_pct: sm.p_success, likely: Math.round(sm.p50), bad_case: Math.round(sm.p10), good_case: Math.round(sm.p90), facts: x.claims.filter(c => c.kind === 'fact').length, assumptions: x.claims.filter(c => c.kind === 'assumption').length }; }), verdict: r.verdict, simulation_ranks_first: S.sim.winner, routes_scanned: r.scanned_count, futures_simulated: r.simulated_futures, missing_data: r.missing, sources_used: r.sources_used }).slice(0, 9000);
+        return JSON.stringify({ shown_on_screen: true, slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), metric: r.metric, reality_check: r.reality_check || '', key_variables: (r.key_variables || []).map(k => k.label + ': ' + k.p_low + '% to ' + k.p_high + '% of runs work'), routes: r.routes.map(x => { const sm = simOf(x.name) || {}; return { name: x.name, risk: x.risk, reward: x.reward, time: x.time_label, demands: x.demands, chance_pct: sm.p_success, likely: Math.round(sm.p50), bad_case: Math.round(sm.p10), good_case: Math.round(sm.p90), facts: x.claims.filter(c => c.kind === 'fact').length, assumptions: x.claims.filter(c => c.kind === 'assumption').length }; }), verdict: r.verdict, simulation_ranks_first: S.sim.winner, routes_scanned: r.scanned_count, futures_simulated: r.simulated_futures, missing_data: r.missing, sources_used: r.sources_used }).slice(0, 9000);
       }
       if (name === 'futures_slide') {
         if (S.stage !== 'deck') return 'No presentation on screen yet; call futures_build first.';

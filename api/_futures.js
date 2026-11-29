@@ -98,7 +98,7 @@ const ANALYSIS = OBJ({
     risk: N('0-100 downside risk'), reward: N('0-100 upside'), time_label: S('how long until it pays off, e.g. "6-9 months"'), months_to_result: N('months until the outcome lands'),
     demands: ARR(S('what it demands from him (time, money, nerve, skills)'), '2-4'),
     hours_per_week: N('hours a week it needs from him (0 if none)'), savings_per_month: N('£ a month it needs him to put in (0 if none)'),
-    p_success: N('0-1 chance it works for HIM if he gives what it needs, honest'), success_value: N('metric value if it works'), fail_value: N('metric value if it does not'), volatility: N('0-1 how noisy the outcome is'),
+    p_success: N('0-1 chance it works for HIM if he gives what it needs, honest'), p_basis: S('what that chance rests on: a typical base rate for people in his position, his own track record in the data (cite the fact id), or a plain assumption; under 25 words'), success_value: N('metric value if it works'), fail_value: N('metric value if it does not'), volatility: N('0-1 how noisy the outcome is'),
     likely: S('the likely outcome in one line'), upside: S('best realistic case'), downside: S('worst realistic case'),
     say: S('what Freya says aloud on this route slide, 2-3 spoken sentences, no numbers lists'),
     claims: ARR(CLAIM, '3-5 claims behind this route')
@@ -106,6 +106,7 @@ const ANALYSIS = OBJ({
   defaults: OBJ({ hours_per_week: N('hours/week he can realistically give now'), savings_per_month: N('£/month he can realistically put aside now (0 if unknown)'), timeline_months: N('timeline he is thinking in, months'), risk_appetite: N('0-100 from what he said; 50 if unknown') }),
   verdict: OBJ({ route: S('the strongest route on the available evidence, exact name (never call it guaranteed)'), why: S('why, 2-3 sentences citing his evidence'), steps: ARR(S('first concrete step'), 'exactly 3, in order'), would_change: S('what would make another route win'), confidence: EN(['low', 'medium', 'high']) }),
   missing: ARR(S('data that would sharpen this but is not available'), '0-4'),
+  reality_check: S('if what he hopes for looks unrealistic against HIS data (time, money, track record), say so plainly in one or two sentences with the numbers; otherwise an empty string'),
   narration: OBJ({ scan: S('spoken: what you scanned, 2 sentences'), narrowing: S('spoken: why these routes survived, 2 sentences'), comparison: S('spoken: how they compare, 2 sentences'), evidence: S('spoken: what is fact vs assumption, 2 sentences'), levers: S('spoken: which lever matters most, 1-2 sentences'), verdict: S('spoken verdict, 2-3 sentences') })
 });
 const n = (v, d, a, b) => { v = typeof v === 'number' && isFinite(v) ? v : isFinite(+v) && v !== '' && v != null ? +v : d; return Math.min(b, Math.max(a, v)); };
@@ -117,7 +118,7 @@ function validate(r, facts) {
     time_label: clip(x.time_label, 40), months_to_result: n(x.months_to_result, 6, 0.25, 120), demands: (x.demands || []).slice(0, 4).map(d => clip(d, 160)),
     hours_per_week: n(x.hours_per_week, 0, 0, 80), savings_per_month: n(x.savings_per_month, 0, 0, 100000),
     p_success: n(x.p_success > 1 ? x.p_success / 100 : x.p_success, 0.5, 0.01, 0.99), success_value: n(x.success_value, 0, -1e9, 1e9), fail_value: n(x.fail_value, 0, -1e9, 1e9), volatility: n(x.volatility, 0.3, 0, 1),
-    likely: clip(x.likely, 240), upside: clip(x.upside, 240), downside: clip(x.downside, 240), say: clip(x.say, 600),
+    p_basis: clip(x.p_basis, 200), likely: clip(x.likely, 240), upside: clip(x.upside, 240), downside: clip(x.downside, 240), say: clip(x.say, 600),
     claims: (x.claims || []).slice(0, 6).map(c => {
       const ids = [...new Set((c.sources || []).map(s => String(s).trim().toUpperCase()).filter(s => byId[s]))];
       let kind = ['fact', 'assumption', 'opinion', 'general'].includes(c.kind) ? c.kind : 'assumption', note = null;
@@ -135,7 +136,19 @@ function validate(r, facts) {
   const verdict = { route: names.includes(v.route) ? v.route : null, why: clip(v.why, 600), steps: (v.steps || []).slice(0, 3).map(s => clip(s, 200)), would_change: clip(v.would_change, 300), confidence: ['low', 'medium', 'high'].includes(v.confidence) ? v.confidence : 'medium' };
   const metric = { label: clip((r.metric || {}).label || 'Outcome', 80), unit: ['£', 'pts', '%', 'kg', 'h', 'x'].includes((r.metric || {}).unit) ? r.metric.unit : 'pts' };
   const nar = r.narration || {};
-  return { framing: clip(r.framing, 300), metric, scanned, routes, defaults, verdict, missing: (r.missing || []).slice(0, 4).map(m => clip(m, 200)), narration: Object.fromEntries(['scan', 'narrowing', 'comparison', 'evidence', 'levers', 'verdict'].map(k => [k, clip(nar[k], 600)])) };
+  return { reality_check: clip(r.reality_check, 400), framing: clip(r.framing, 300), metric, scanned, routes, defaults, verdict, missing: (r.missing || []).slice(0, 4).map(m => clip(m, 200)), narration: Object.fromEntries(['scan', 'narrowing', 'comparison', 'evidence', 'levers', 'verdict'].map(k => [k, clip(nar[k], 600)])) };
+}
+// Which of his levers actually move the strongest route? Re-run the same Monte Carlo with each lever pushed down
+// and up (a quarter of its range) and rank by swing in the share of runs that succeed. Pure maths, no model.
+function sensitivity(rt, levers, defaults, seedText) {
+  if (!rt) return [];
+  const runs = 600, seed = FM.hash(seedText + '|sens'), base = FM.simulate([rt], levers, { runs, defaults, seed }).routes[0];
+  const out = FM.LEVERS.map(L => {
+    const step = Math.round((L.max - L.min) / 4 / L.step) * L.step, lo = { ...levers, [L.key]: Math.max(L.min, levers[L.key] - step) }, hi = { ...levers, [L.key]: Math.min(L.max, levers[L.key] + step) };
+    const a = FM.simulate([rt], FM.normLevers(lo, defaults), { runs, defaults, seed }).routes[0], b = FM.simulate([rt], FM.normLevers(hi, defaults), { runs, defaults, seed }).routes[0];
+    return { key: L.key, label: L.label, unit: L.unit, from: lo[L.key], to: hi[L.key], p_low: a.p_success, p_high: b.p_success, p_base: base.p_success, swing: Math.round(Math.abs(b.p_success - a.p_success) * 10) / 10 };
+  }).filter(x => x.swing >= 1).sort((x, y) => y.swing - x.swing);
+  return out.slice(0, 3);
 }
 // Bank replay: can he actually afford what each route asks him to put in? (owner with bank data only)
 function bankChecks(money, routes, timeline) {
@@ -169,7 +182,9 @@ NOT AVAILABLE: ${g.missing.join('; ') || 'nothing notable'}` }], ANALYSIS, { mod
   const bank = bankChecks(g.money, v.routes, levers.timeline_months);
   for (const c of bank.checks) { const rt = v.routes.find(x => x.name === c.route); if (rt) rt.claims.unshift({ text: c.text, kind: 'fact', confidence: 'high', would_change: 'A change in your income or regular spending', evidence: [{ id: 'MC', source: 'model', label: SOURCES.model, text: `${c.runs} replays of your own bank history over ${c.months} months` }], sources: [SOURCES.bank, SOURCES.model], note: null }); }
   if (!v.verdict.route) v.verdict.route = sim.winner;
+  const key_variables = sensitivity(v.routes.find(x => x.name === v.verdict.route), levers, v.defaults, question);
   const result = {
+    key_variables,
     v: 2, question, ...v, answers, facts: g.facts.filter(f => usedIds(v).has(f.id)), facts_considered: g.facts.length, sources_used: Object.keys(g.used).map(k => SOURCES[k] || k), missing: [...new Set(v.missing.concat(g.missing))].slice(0, 6),
     sim: { runs_total: sim.runs_total, runs_per_route: sim.runs_per_route, winner: sim.winner, levers: sim.levers }, bank_runs: bank.runs,
     simulated_futures: sim.runs_total + bank.runs, scanned_count: v.scanned.length, model_agrees: sim.winner === v.verdict.route,
@@ -250,4 +265,4 @@ async function dueSummary() {
   const rows = await db(`neuro_futures?select=id,question,chosen,next_checkin,prediction&saved=eq.true&status=eq.tracking&next_checkin=lte.${today}&order=next_checkin.asc&limit=5`).catch(() => []);
   return rows;
 }
-module.exports = { gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
+module.exports = { sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };

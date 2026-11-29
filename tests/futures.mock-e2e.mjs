@@ -132,6 +132,8 @@ const after = await p.textContent('#fx-count'); ok('levers: lifetime counter sta
 await shot('deck-levers-moved');
 await p.click('#fx-next'); await p.waitForTimeout(700); await shot('deck-verdict');
 ok('verdict: winner, why, 3 steps', !!(await p.$('.fx-win')) && (await p.$$('.fx-steps li')).length === 3);
+ok('verdict: reality check + key variables from the sensitivity runs', /Reality check/.test(await p.textContent('#fx-deck, body')) && (await p.$$('.fx-kv li')).length === 2);
+ok('verdict: never says "chance" as a promise', /of simulated runs work out/.test(await p.textContent('.fx-win')));
 await p.click('#fx-savebtn'); await p.waitForTimeout(700);
 const sv = posts.find(x => x.action === 'save'); ok('save: route + live levers sent', sv && sv.chosen === 'Freelance on the side' && sv.levers.hours_per_week === 40, sv);
 ok('save: tracking shown', await p.isVisible('.fx-tracking'));
