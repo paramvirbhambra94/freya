@@ -68,6 +68,7 @@ async function commitTick() {
   const r = {};
   try { r.commit = await require('./_commit').tick(claim, sendPush); } catch (e) { r.commit = 'error'; }
   try { r.review = await require('./_review').tick(claim, sendPush); } catch (e) { r.review = 'error'; }
+  try { r.proactive = await require('./_proactive').tick(claim, sendPush); } catch (e) { r.proactive = 'error'; }
   return r;
 }
 

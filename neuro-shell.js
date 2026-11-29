@@ -141,8 +141,8 @@
       const d = await api('neuro=actions&status=pending');
       const live = d.actions.filter(a => new Date(a.expires_at) > new Date());
       sec.hidden = !live.length; if (!live.length) return;
-      cb('nx-approvals').innerHTML = live.map(a => `<button class="nx-row" data-id="${esc(a.id)}"><strong>${esc(a.label)}</strong><small>${esc(a.params.to || a.params.to_name || a.params.phone || '')} · expires ${new Date(a.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</small></button>`).join('');
-      cb('nx-approvals').querySelectorAll('[data-id]').forEach(b => b.onclick = () => { const a = live.find(x => x.id === b.dataset.id); approvalCard({ id: a.id, hash: a.params_hash, kind: a.kind, label: a.label, params: a.params, risk: a.risk, expires_at: a.expires_at }); });
+      cb('nx-approvals').innerHTML = live.map(a => `<button class="nx-row" data-id="${esc(a.id)}"><strong>${esc(a.label)}</strong><small>${esc(a.kind === 'plan_adjust' ? (a.why || '') : (a.params.to || a.params.to_name || a.params.phone || ''))} · expires ${a.kind === 'plan_adjust' ? new Date(a.expires_at).toLocaleDateString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : new Date(a.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</small></button>`).join('');
+      cb('nx-approvals').querySelectorAll('[data-id]').forEach(b => b.onclick = () => { const a = live.find(x => x.id === b.dataset.id); approvalCard({ id: a.id, hash: a.params_hash, kind: a.kind, label: a.label, params: a.params, risk: a.risk, expires_at: a.expires_at, why: a.why }); });
     } catch (e) { sec.hidden = true; }
   }
   async function loadPriorities() {
@@ -195,8 +195,9 @@
   // ---------------- approvals ----------------
   function approvalCard(a) {
     const p = a.params || {};
-    const what = a.kind === 'email_send' ? `<dl class="nx-dl"><dt>To</dt><dd>${esc(p.to)}</dd><dt>Subject</dt><dd>${esc(p.subject)}</dd><dt>Message</dt><dd class="pre">${esc(p.body)}</dd></dl>` : `<dl class="nx-dl"><dt>To</dt><dd>${esc(p.to_name || p.phone || 'you choose in ' + (p.channel === 'sms' ? 'Messages' : 'WhatsApp'))}</dd><dt>Via</dt><dd>${p.channel === 'sms' ? 'SMS' : 'WhatsApp'} (you press send)</dd><dt>Message</dt><dd class="pre">${esc(p.text)}</dd></dl>`;
-    openSheet('Approve?', `<p class="nx-lead">${esc(a.label)}</p>${what}<p class="nx-small">Risk ${esc(a.risk)} · this exact ${a.kind === 'email_send' ? 'email' : 'message'} only · expires ${new Date(a.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p><div class="nx-row2"><button class="ghost" id="nx-ap-no">Cancel</button><button id="nx-ap-yes">${a.kind === 'email_send' ? 'Approve & send' : 'Approve & open ' + (p.channel === 'sms' ? 'Messages' : 'WhatsApp')}</button></div><p class="err" id="nx-ap-err"></p>`, el => {
+    const plan = a.kind === 'plan_adjust';
+    const what = plan ? `<p class="nx-small">${esc(a.why || '')}</p><dl class="nx-dl"><dt>Steps</dt><dd>${esc(String(p.ids || '').split(',').filter(Boolean).length)} overdue</dd><dt>Move by</dt><dd>${esc(p.days || 7)} days</dd></dl>` : a.kind === 'email_send' ? `<dl class="nx-dl"><dt>To</dt><dd>${esc(p.to)}</dd><dt>Subject</dt><dd>${esc(p.subject)}</dd><dt>Message</dt><dd class="pre">${esc(p.body)}</dd></dl>` : `<dl class="nx-dl"><dt>To</dt><dd>${esc(p.to_name || p.phone || 'you choose in ' + (p.channel === 'sms' ? 'Messages' : 'WhatsApp'))}</dd><dt>Via</dt><dd>${p.channel === 'sms' ? 'SMS' : 'WhatsApp'} (you press send)</dd><dt>Message</dt><dd class="pre">${esc(p.text)}</dd></dl>`;
+    openSheet('Approve?', `<p class="nx-lead">${esc(a.label)}</p>${what}<p class="nx-small">Risk ${esc(a.risk)} · this exact ${plan ? 'change' : a.kind === 'email_send' ? 'email' : 'message'} only · expires ${new Date(a.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p><div class="nx-row2"><button class="ghost" id="nx-ap-no">Cancel</button><button id="nx-ap-yes">${plan ? 'Approve & move' : a.kind === 'email_send' ? 'Approve & send' : 'Approve & open ' + (p.channel === 'sms' ? 'Messages' : 'WhatsApp')}</button></div><p class="err" id="nx-ap-err"></p>`, el => {
       el.querySelector('#nx-ap-no').onclick = async () => { try { await act('action_deny', { id: a.id }); } catch (e) {} closeSheet(); window.freyaContext && freyaContext('He cancelled the ' + a.label.toLowerCase() + '. Nothing was sent.'); loadApprovals(); };
       el.querySelector('#nx-ap-yes').onclick = async ev => {
         ev.target.disabled = true;
@@ -204,6 +205,7 @@
           const r = await act('action_approve', { id: a.id, hash: a.hash });
           if (!r.ok) throw new Error(r.error || 'Not approved');
           closeSheet(); loadApprovals();
+          if (plan) { say('Moved ' + ((r.result && r.result.moved) || 0) + ' step(s) by ' + ((r.result && r.result.days) || 7) + ' days'); window.freyaContext && freyaContext('He approved moving ' + ((r.result && r.result.moved) || 0) + ' overdue plan steps a week later (executed).'); return; }
           if (r.result && r.result.handoff) { window.freyaContext && freyaContext('He approved the message; WhatsApp/SMS is opening with the text for him to press send.'); location.href = r.result.url; }
           else { say('Sent · ' + (p.subject || 'email')); window.freyaContext && freyaContext('He approved it and the email to ' + p.to + ' was sent (executed).'); }
         } catch (e) { el.querySelector('#nx-ap-err').textContent = e.message; ev.target.disabled = false; }
@@ -226,7 +228,7 @@
     try {
       const d = await api('neuro=briefing'); if (!$('nx-aware')) return;
       if (d.private) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Private mode · hidden.</p>'; return; }
-      const rank = { risk: 0, warn: 1, info: 2 }, icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
+      const rank = { high: 0, risk: 0, watch: 1, warn: 1, info: 2, good: 3 }, icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
       const items = (d.items || []).slice().sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3)).slice(0, 3);
       const link = (d.links || [])[0];
       if (!items.length && !link) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Nothing pressing. Tell her what you are working on and she will keep track.</p>'; return; }

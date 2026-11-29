@@ -182,6 +182,8 @@ async function briefing() {
   if (pend.length) add('assistant', `${pend.length} action${pend.length > 1 ? 's' : ''} waiting for your approval.`, 'action ledger', 'watch');
   if (money && money.balances && money.this_month && money.this_month.usual_spend_to_date && money.this_month.spent > money.this_month.usual_spend_to_date * 1.2 && y && y.late_min >= 45)
     links.push({ text: 'Spending running hot and late nights: tired evenings are when impulse spends happen. Set a no-spend evening.', evidence: 'finance pace + phone late minutes' });
+  // Proactive findings (plans slipping, overload, missed runs, Futures check-ins): observed counts from his records.
+  try { (await require('./_proactive').scan()).slice(0, 3).forEach(f => add('assistant', f.text, f.evidence || 'your records', f.level === 'info' ? 'info' : 'watch', f.why)); } catch (e) {}
   links.forEach(l => { l.why = l.why || { reason: 'Inferred link: Freya connected two of your own observed signals. A suggestion, not a proven cause.', sources: String(l.evidence).split(/ · | \+ /).map(label => ({ label, at: nowIso })), confidence: 'medium' }; });
   return { date, private: false, mode, items, links, sources: { calendar: s.google.connected, bank: !!(money && money.balances), phone: ph.length > 0, sleep: sl.length > 0 } };
 }

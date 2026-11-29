@@ -14,6 +14,8 @@ const POLICY = {
   email_draft:  { authority: 'routine',  risk: 'low',    label: 'Save an email draft (not sent)' },
   message:      { authority: 'approval', risk: 'medium', label: 'Message someone (you press send in WhatsApp/SMS)' },
   reminder:     { authority: 'routine',  risk: 'low',    label: 'Set a reminder for you' },
+  nudge:        { authority: 'routine',  risk: 'low',    label: 'Send you a proactive heads-up (notification)' },
+  plan_adjust:  { authority: 'approval', risk: 'low',    label: 'Move overdue plan steps to new dates', ttlMin: 48 * 60 },
   call_screen:  { authority: 'blocked',  risk: 'medium', label: 'Screen a phone call', reason: 'Call screening needs a native Android call-screening role and an app update; not built yet.' },
   sms_auto:     { authority: 'blocked',  risk: 'high',   label: 'Send an SMS automatically', reason: 'Automatic SMS needs native Android SMS permission and an app update; not built yet.' },
   payment:      { authority: 'never',    risk: 'high',   label: 'Move money or pay', reason: 'Finance is read-only. Freya can never move money.' },
@@ -59,7 +61,7 @@ async function propose({ kind, params, why }) {
   const p = clean(kind, params);
   if (kind === 'message' && !p.text) return { ok: false, error: 'Message text is empty.' };
   const h = hash(kind, p);
-  const rows = await db('neuro_actions', { method: 'POST', prefer: 'return=representation', body: { kind, params: p, params_hash: h, why: String(why || '').slice(0, 300), risk: pol.risk, authority: pol.authority, expires_at: new Date(Date.now() + TTL_MIN * 60e3).toISOString() } });
+  const rows = await db('neuro_actions', { method: 'POST', prefer: 'return=representation', body: { kind, params: p, params_hash: h, why: String(why || '').slice(0, 300), risk: pol.risk, authority: pol.authority, expires_at: new Date(Date.now() + (pol.ttlMin || TTL_MIN) * 60e3).toISOString() } });
   const a = rows[0];
   return { ok: true, id: a.id, hash: h, kind, label: pol.label, params: p, risk: pol.risk, authority: pol.authority, expires_at: a.expires_at, needs_approval: pol.authority === 'approval' };
 }
@@ -126,6 +128,7 @@ async function executor(kind, p) {
     const url = p.channel === 'sms' ? `sms:${p.phone || ''}?body=${t}` : (p.phone ? `https://wa.me/${p.phone.replace(/^\+/, '')}?text=${t}` : `https://wa.me/?text=${t}`);
     return { handoff: true, url };
   }
+  if (kind === 'plan_adjust') return require('./_proactive').adjust(p);
   throw new Error('No executor for ' + kind);
 }
 
