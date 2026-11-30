@@ -841,14 +841,26 @@ async function enrol(recovery) {
       response: { clientDataJSON: b2u(cred.response.clientDataJSON), attestationObject: b2u(cred.response.attestationObject), transports: cred.response.getTransports ? cred.response.getTransports() : [] }
     } });
     if (!r.ok) throw new Error(r.error || 'Setup failed.');
-    authed = true;
+    authed = true; rememberCred(cred.id);
     if (r.recovery) { $('rcode').textContent = r.recovery; lockView('recovery'); } else unlocked();
   } catch (e) { err.textContent = e.name === 'NotAllowedError' ? 'Cancelled. Tap to try again.' : (e.message || 'Setup failed.'); }
+}
+// This device's own passkey: remembered after setup/sign-in, so sign-in asks only for it (never the cross-device QR).
+const KEYMEM = 'neuroCred';
+const myCred = () => { try { return localStorage.getItem(KEYMEM) || ''; } catch (e) { return ''; } };
+const rememberCred = id => { try { if (id) localStorage.setItem(KEYMEM, id); } catch (e) {} };
+// In-app browsers (Instagram, Facebook, TikTok, Snapchat, LinkedIn…) can't create passkeys: send them to Safari/Chrome.
+const INAPP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|TikTok|musical_ly|LinkedInApp|Pinterest|Twitter/i.test(navigator.userAgent) || !(window.PublicKeyCredential || (navigator.credentials && navigator.credentials.create));
+function inAppView() {
+  $('lock').hidden = false; lockView('inapp');
+  $('inapp-msg').textContent = IOS ? 'This page opened inside another app. Open it in Safari to set up your passkey with Face ID.' : 'This page opened inside another app. Open it in Chrome to set up your passkey.';
+  $('inapp-steps').innerHTML = IOS ? '<li>Tap <b>•••</b> or the <b>Share</b> button in this screen.</li><li>Tap <b>Open in Safari</b> (or <b>Open in browser</b>).</li><li>In Safari, tap <b>Create your passkey</b>.</li>' : '<li>Tap the <b>⋮</b> menu in this screen.</li><li>Tap <b>Open in Chrome</b>.</li>';
+  $('btn-inapp-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { $('btn-inapp-copy').textContent = 'Copied. Paste it into Safari'; }); };
 }
 async function unlock() {
   const err = $('lock-err'); err.textContent = '';
   try {
-    const o = await post('/api/auth/login-options', {});
+    const o = await post('/api/auth/login-options', { cred: myCred() || undefined });
     if (!o.ok) throw new Error(o.error || 'Could not start sign-in.');
     const cred = await navigator.credentials.get({ publicKey: { ...o, challenge: u2b(o.challenge), allowCredentials: (o.allowCredentials || []).map(c => ({ ...c, id: u2b(c.id) })) } });
     const r = await post('/api/auth/login-verify', { response: {
@@ -856,9 +868,10 @@ async function unlock() {
       response: { clientDataJSON: b2u(cred.response.clientDataJSON), authenticatorData: b2u(cred.response.authenticatorData), signature: b2u(cred.response.signature), userHandle: cred.response.userHandle ? b2u(cred.response.userHandle) : undefined }
     } });
     if (!r.ok) throw new Error(r.error || 'Sign-in failed.');
+    rememberCred(cred.id);
     const st = await getJ('/api/auth/status').catch(() => ({})); if (st.user) setUser(st.user);
     authed = true; unlocked();
-  } catch (e) { err.textContent = e.name === 'NotAllowedError' ? 'Cancelled. Tap Unlock to try again.' : (e.message || 'Sign-in failed.'); }
+  } catch (e) { err.textContent = e.name === 'NotAllowedError' ? (IOS && !myCred() ? 'No Neuro passkey on this iPhone yet. If you are new, open your invite link in Safari to set one up.' : 'Cancelled. Tap Unlock to try again.') : (e.message || 'Sign-in failed.'); }
 }
 function unlocked() { $('lock').hidden = true; loadOnboarding(); loadLife(); wakeGo(); a2hsMaybe(); }
 // Who this is: names in her lines and which owner-only bits of the screen exist.
@@ -875,7 +888,8 @@ function setUser(u) {
   window.dispatchEvent(new CustomEvent('freya:user', { detail: window.freyaUser }));
 }
 // ---------- invite link: ?invite=<token> → create their own passkey (their own, separate account) ----------
-const INVITE = new URLSearchParams(location.search).get('invite');
+const INVITE_URL = new URLSearchParams(location.search).has('invite');
+const INVITE = (() => { const q = new URLSearchParams(location.search).get('invite'); try { if (q) localStorage.setItem('neuroInvite', q); return q || localStorage.getItem('neuroInvite'); } catch (e) { return q; } })();
 let invOpts = null, invAt = 0, invInfo = null;
 async function invitePrefetch() {
   const r = await fetch('/api/auth/invite-options', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t: INVITE }) });
@@ -886,7 +900,7 @@ async function invitePrefetch() {
 async function inviteLanding() {
   $('lock').hidden = false; lockView('invite'); $('lock-err').textContent = '';
   const i = await getJ('/api/auth/invite?t=' + encodeURIComponent(INVITE)).catch(() => ({}));
-  if (!i.valid) { $('inv-msg').textContent = 'This invite link has expired or was already used. Ask for a new one.'; $('btn-invite').hidden = true; return; }
+  if (!i.valid) { try { localStorage.removeItem('neuroInvite'); } catch (e) {} $('inv-msg').textContent = 'This invite link has expired or was already used. Ask for a new one.'; $('btn-invite').hidden = true; return; }
   invInfo = i;
   $('inv-msg').textContent = `Hi ${i.first}. You've been invited to try Neuro. Create a passkey (Face ID or Touch ID) and this becomes your own private account: nobody else can see it, and you won't need a password.`;
   $('inv-exp').textContent = 'Link valid until ' + new Date(i.expires_at).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (UK time), and works once.';
@@ -907,13 +921,14 @@ async function inviteAccept() {
       response: { clientDataJSON: b2u(cred.response.clientDataJSON), attestationObject: b2u(cred.response.attestationObject), transports: cred.response.getTransports ? cred.response.getTransports() : [] }
     } });
     if (!r.ok) throw new Error(r.error || 'Setup failed.');
+    rememberCred(cred.id); try { localStorage.removeItem('neuroInvite'); } catch (e) {}
     history.replaceState(null, '', '/');
     const s = await getJ('/api/auth/status').catch(() => ({}));
     authed = true; setUser(s.user || { first: r.first, name: r.name, owner: false });
     if (IOS && !standalone()) { $('inv-done').textContent = `You're in, ${r.first}. Next, put Neuro on your Home Screen so it opens like an app.`; lockView('welcome'); a2hsSteps($('inv-steps')); try { localStorage.setItem('neuroA2hs', '1'); } catch (e) {} }
     else unlocked();
   } catch (e) {
-    err.textContent = e.name === 'NotAllowedError' ? 'Cancelled. Tap to try again.' : e.name === 'InvalidStateError' ? 'This device already has a passkey for this account. Go to the app and tap Unlock.' : (e.message || 'Setup failed.');
+    err.textContent = e.name === 'NotAllowedError' ? (IOS ? 'Cancelled. Tap to try again. If Face ID never appeared, turn on iCloud Keychain (Settings → your name → iCloud → Passwords and Keychain), then tap again.' : 'Cancelled. Tap to try again.') : e.name === 'InvalidStateError' ? 'This device already has a passkey for this account. Go to the app and tap Unlock.' : (e.message || 'Setup failed.');
     invitePrefetch().catch(() => {});
   } finally { btn.disabled = false; }
 }
@@ -946,13 +961,18 @@ $('to-recover').addEventListener('click', () => lockView('recover'));
 $('btn-recover').addEventListener('click', () => enrol($('recin').value.trim()));
 $('back-unlock').addEventListener('click', () => lockView('unlock'));
 async function boot() {
-  if (INVITE) { const s0 = await getJ('/api/auth/status').catch(() => ({})); if (s0.ok && s0.authed && s0.user && !s0.user.owner) { history.replaceState(null, '', '/'); authed = true; setUser(s0.user); return unlocked(); } return inviteLanding(); }
+  if (INVITE && INAPP) return inAppView();
+  if (INVITE) { const s0 = await getJ('/api/auth/status').catch(() => ({})); if (s0.ok && s0.authed && s0.user && (!s0.user.owner || !INVITE_URL)) { try { localStorage.removeItem('neuroInvite'); } catch (e) {} history.replaceState(null, '', '/'); authed = true; setUser(s0.user); return unlocked(); } return inviteLanding(); }
   const s = await getJ('/api/auth/status').catch(() => ({ ok: false }));
   if (s.ok && s.user) setUser(s.user);
   if (s.ok && s.authed) { authed = true; return unlocked(); }
   if (!s.ok) { authed = true; loadOnboarding(); return wakeGo(); } // memory not configured: voice-only mode
   showLock(s.enrolled ? 'unlock' : 'enrol');
-  if (s.enrolled) unlock(); // one tap: the fingerprint prompt appears straight away
+  // One tap: the fingerprint prompt appears straight away, but only where it can't turn into the iPhone
+  // "use a passkey from another device" QR: a device that has set up here before, or a non-iPhone.
+  const known = !!myCred();
+  if ($('unlock-new')) { $('unlock-new').hidden = !(IOS && !known); $('to-recover').hidden = IOS && !known; }
+  if (s.enrolled && (known || !IOS)) unlock();
 }
 
 // ================= Daily life: next prayer, dots, private mode =================

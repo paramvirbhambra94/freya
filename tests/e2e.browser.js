@@ -43,7 +43,7 @@ async function softPasskeys(ctx) {
       response: Object.fromEntries(Object.entries(j.response).map(([k, v]) => [k, Array.isArray(v) ? v : u2b(v)]).concat([['getTransports', () => j.response.transports || ['internal']]])) });
     window.__waCalls = [];
     const cc = {}; try { Object.defineProperty(navigator, 'credentials', { configurable: true, get: () => cc }); } catch (e) {}
-    cc.create = async ({ publicKey: p }) => { window.__waCalls.push({ kind: 'create', rp: p.rp && p.rp.id, uv: p.authenticatorSelection && p.authenticatorSelection.userVerification, rk: p.authenticatorSelection && p.authenticatorSelection.residentKey }); return wrap(await window.__wa('create', { challenge: b2u(p.challenge) })); };
+    cc.create = async ({ publicKey: p }) => { window.__waCalls.push({ kind: 'create', rp: p.rp && p.rp.id, uv: p.authenticatorSelection && p.authenticatorSelection.userVerification, rk: p.authenticatorSelection && p.authenticatorSelection.residentKey, att: p.authenticatorSelection && p.authenticatorSelection.authenticatorAttachment, hints: p.hints }); return wrap(await window.__wa('create', { challenge: b2u(p.challenge) })); };
     cc.get = async ({ publicKey: p }) => { window.__waCalls.push({ kind: 'get', rp: p.rpId }); return wrap(await window.__wa('get', { challenge: b2u(p.challenge) })); };
   });
 }
@@ -90,6 +90,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
     ok(/Add to Home Screen/.test(await tp.textContent('#inv-steps')), 'invitee: steps mention Share → Add to Home Screen');
     const calls = await tp.evaluate(() => window.__waCalls);
     ok(calls[0] && calls[0].rp === 'freya-black.vercel.app' && calls[0].uv === 'required' && calls[0].rk === 'required', 'invitee: passkey request is for RP freya-black.vercel.app, discoverable, user verification', JSON.stringify(calls));
+    ok(calls[0] && calls[0].att === 'platform' && JSON.stringify(calls[0].hints) === '["client-device"]', 'invitee (iOS Safari): passkey made on this iPhone (platform, hints client-device), never cross-platform/hybrid', JSON.stringify(calls[0]));
     await tp.click('#btn-welcome', { timeout: 5000 }).catch(() => {});
   }
   await tp.waitForFunction(() => document.getElementById('lock').hidden, null, { timeout: 8000 }).catch(() => {});
@@ -106,6 +107,20 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
     await tp.evaluate(() => { localStorage.removeItem('neuroA2hs'); a2hsMaybe(); });
     ok(await visible(tp, '#a2hs') && /Add to Home Screen/.test(await tp.textContent('#a2hs')), 'iOS Safari first visit: Add to Home Screen guide appears');
     await tp.click('#a2hs-close'); ok(!(await visible(tp, '#a2hs')), 'guide dismisses with Got it');
+  }
+  // ---------- iPhone passkey sheet (Sumya, 30 Nov): never the cross-device QR ----------
+  {
+    const lo = await tp.evaluate(() => fetch('/api/auth/login-options', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.json()));
+    ok(Array.isArray(lo.allowCredentials) && lo.allowCredentials.length === 0, 'sign-in: no list of every account\'s passkeys (discoverable)', JSON.stringify(lo.allowCredentials));
+    ok(!/hybrid/.test(JSON.stringify(lo)) && JSON.stringify(lo.hints) === '["client-device"]', 'sign-in: no hybrid transport, hints client-device', JSON.stringify(lo.hints));
+    const ic = await browser.newContext({ serviceWorkers: 'block', userAgent: IPHONE_UA, viewport: { width: 390, height: 844 }, hasTouch: true }); await proxy(ic); await softPasskeys(ic);
+    const ip = await ic.newPage(); await ip.goto(ORIGIN + '/'); await ip.waitForTimeout(1800);
+    ok((await ip.evaluate(() => window.__waCalls)).every(c => c.kind !== 'get'), 'iPhone, new person, no invite: no automatic passkey sign-in (no QR sheet)', JSON.stringify(await ip.evaluate(() => window.__waCalls)));
+    ok(await visible(ip, '#unlock-new') && /invite link/.test(await ip.textContent('#unlock-new')), 'iPhone, new person: told to open their invite link in Safari');
+    const gc = await browser.newContext({ serviceWorkers: 'block', userAgent: IPHONE_UA + ' Instagram 300.0', viewport: { width: 390, height: 844 }, hasTouch: true }); await proxy(gc); await softPasskeys(gc);
+    const gp = await gc.newPage(); await gp.goto(ORIGIN + '/?invite=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'); await gp.waitForTimeout(1200);
+    ok(await visible(gp, '[data-v="inapp"]') && /Open in Safari/.test(await gp.textContent('[data-v="inapp"]')), 'in-app browser (Instagram): clean "Open in Safari" prompt, no passkey attempt', await gp.textContent('#lock').catch(() => ''));
+    await ic.close(); await gc.close();
   }
   await tp.click('#n-nav [data-page="life"]'); await tp.waitForTimeout(300);
   ok(!(await tp.$('[data-space="finance"]')), 'invitee: Life has no Finance space');

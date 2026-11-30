@@ -134,7 +134,7 @@ module.exports = withUser(async (req, res) => {
         rpName: 'Neuro', rpID: RP_ID, userName: i.name, userDisplayName: i.name,
         userID: new TextEncoder().encode('neuro-' + uid), attestationType: 'none',
         excludeCredentials: existing.map(e => ({ id: e.id, transports: e.transports || undefined })),
-        authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, preferredAuthenticatorType: 'localDevice' /* this phone's own passkey: platform + hints ['client-device'], never the cross-device QR */
       });
       setCookie(res, 'freya_c', await sign({ ch: opts.challenge, kind: 'inv', inv: i.id, uid, exp: Date.now() + 5 * 60e3 }), 300);
       return res.status(200).json(opts);
@@ -171,12 +171,12 @@ module.exports = withUser(async (req, res) => {
         rpName: 'F.R.E.Y.A.', rpID: RP_ID, userName: 'Eesah', userDisplayName: 'Eesah',
         userID: new TextEncoder().encode('freya-owner'), attestationType: 'none',
         excludeCredentials: existing.map(e => ({ id: e.id, transports: e.transports || undefined })),
-        authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, preferredAuthenticatorType: 'localDevice' /* this phone's own passkey: platform + hints ['client-device'], never the cross-device QR */
       } : {
         rpName: 'Neuro', rpID: RP_ID, userName: u.name, userDisplayName: u.name,
         userID: new TextEncoder().encode('neuro-' + u.uid), attestationType: 'none',
         excludeCredentials: existing.map(e => ({ id: e.id, transports: e.transports || undefined })),
-        authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, preferredAuthenticatorType: 'localDevice' /* this phone's own passkey: platform + hints ['client-device'], never the cross-device QR */
       });
       setCookie(res, 'freya_c', await sign({ ch: opts.challenge, kind: 'reg', rec: viaRecovery, uid: owner ? OWNER_ID : u.uid, exp: Date.now() + 5 * 60e3 }), 300);
       return res.status(200).json(opts);
@@ -201,9 +201,13 @@ module.exports = withUser(async (req, res) => {
     }
 
     if (action === 'login-options') {
-      const keys = await db('passkeys?select=id,transports');
-      if (!keys.length) return res.status(400).json({ error: 'No passkey set up yet.' });
-      const opts = await W.generateAuthenticationOptions({ rpID: RP_ID, userVerification: 'required', allowCredentials: keys.map(k => ({ id: k.id, transports: k.transports || undefined })) });
+      if (!(await passkeyCount())) return res.status(400).json({ error: 'No passkey set up yet.' });
+      // Discoverable sign-in: never list every account's credentials (privacy, and their 'hybrid' transport made iPhones
+      // offer the cross-device QR). If this device remembers its own passkey, ask for just that one, on this device.
+      const hint = typeof b.cred === 'string' && /^[A-Za-z0-9_-]{16,1400}$/.test(b.cred) ? b.cred : null;
+      const mine = hint ? await db(`passkeys?select=id&id=eq.${encodeURIComponent(hint)}`) : [];
+      const opts = await W.generateAuthenticationOptions({ rpID: RP_ID, userVerification: 'required', allowCredentials: mine.map(k => ({ id: k.id, transports: ['internal'] })) });
+      opts.hints = ['client-device'];
       setCookie(res, 'freya_c', await sign({ ch: opts.challenge, kind: 'auth', exp: Date.now() + 5 * 60e3 }), 300);
       return res.status(200).json(opts);
     }

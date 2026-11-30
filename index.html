@@ -97,7 +97,13 @@
       <code id="rcode"></code>
       <div class="row"><button id="btn-copy" class="ghost">Copy</button><button id="btn-saved">I've saved it</button></div>
     </div>
+    <div data-v="inapp" hidden>
+      <p id="inapp-msg">Open Neuro in Safari to set up your passkey.</p>
+      <ol class="a2hs-steps" id="inapp-steps"></ol>
+      <button id="btn-inapp-copy">Copy link</button>
+    </div>
     <div data-v="unlock" hidden>
+      <p id="unlock-new" class="hint" hidden>New to Neuro? Open the invite link you were sent, in Safari, to set up your own passkey. Already set up on this iPhone? Tap Unlock.</p>
       <button id="btn-unlock">Unlock</button>
       <button id="to-recover" class="link">New phone? Use your recovery code</button>
     </div>
@@ -130,7 +136,7 @@
     <button id="commit">Sign &amp; commit</button>
   </div>
 </section>
-<script src="/app.js?v=mu8"></script>
+<script src="/app.js?v=mu9"></script>
 <script src="/sections.js"></script>
 <script src="/eyes.js"></script>
 <script src="/freya-entity.js?v=07" defer></script></body>
