@@ -16,6 +16,12 @@ const OWNER = () => !window.freyaUser || window.freyaUser.owner !== false;
 const b64ToI16 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Int16Array(u.buffer); };
 const i16ToB64 = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const up24 = b => { const a = b64ToI16(b), n = Math.floor(a.length * 1.5), o = new Int16Array(n); for (let i = 0; i < n; i++) { const x = i / 1.5, k = Math.floor(x), f = x - k; o[i] = (a[k] || 0) * (1 - f) + (a[Math.min(k + 1, a.length - 1)] || 0) * f; } return i16ToB64(o); };
+// Voice latency, measured on the device: end of his speech (server VAD) -> her first audio, and tool round trips.
+// Batched to the server (numbers only, no audio or words) so real-world latency can be reported honestly.
+const VSTATS = [];
+function vstat(x) { VSTATS.push({ ...x, at: Date.now() }); if (VSTATS.length >= 6) vflush(); }
+function vflush() { if (!VSTATS.length || typeof authed === 'undefined' || !authed) return; const samples = VSTATS.splice(0); fetch('/api/state', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true, body: JSON.stringify({ action: 'sx_voice_metric', samples }) }).catch(() => {}); }
+window.freyaVoiceStats = () => VSTATS.slice();
 class OAISock {
   constructor(j) {
     this.readyState = 0; this.pend = []; this.lastImg = 0; this.ready = false;
@@ -31,14 +37,14 @@ class OAISock {
     switch (e.type) {
       case 'session.created': case 'session.updated': if (!this.ready) { this.ready = true; this.emit({ setupComplete: {} }); } break;
       case 'input_audio_buffer.speech_started': this.truncate(); this.emit({ serverContent: { interrupted: true } }); break;
-      case 'input_audio_buffer.speech_stopped': setBusy(true); break; // orb: thinking while her reply forms
+      case 'input_audio_buffer.speech_stopped': setBusy(true); this.tStop = performance.now(); break; // orb: thinking while her reply forms
       case 'response.created': setBusy(true); break;
       case 'response.output_item.added': if (e.item && e.item.type === 'message') { this.cur = { id: e.item.id, t0: 0, ms: 0 }; } break;
       case 'conversation.item.input_audio_transcription.completed': if (e.transcript) this.emit({ serverContent: { inputTranscription: { text: e.transcript } } }); break;
-      case 'response.output_audio.delta': if (this.cur) { if (!this.cur.t0) this.cur.t0 = performance.now(); this.cur.ms += (e.delta || '').length * 3 / 4 / 48; } this.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: e.delta } }] } } }); break;
+      case 'response.output_audio.delta': if (this.tStop || this.tTool) { const now = performance.now(); vstat(this.tTool ? { kind: 'after_tool', ms: Math.round(now - this.tTool), tool_ms: this.toolMs || null } : { kind: 'turn', ms: Math.round(now - this.tStop) }); this.tStop = 0; this.tTool = 0; this.toolMs = 0; } if (this.cur) { if (!this.cur.t0) this.cur.t0 = performance.now(); this.cur.ms += (e.delta || '').length * 3 / 4 / 48; } this.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: e.delta } }] } } }); break;
       case 'response.output_audio_transcript.delta': this.emit({ serverContent: { outputTranscription: { text: e.delta } } }); break;
       case 'response.function_call_arguments.done': { let args = {}; try { args = JSON.parse(e.arguments || '{}'); } catch (x) {} this.pend.push({ id: e.call_id, name: e.name, args }); break; }
-      case 'response.done': if (this.cur && this.cur.ms) this.cur.done = true; if (this.pend.length) this.emit({ toolCall: { functionCalls: this.pend.splice(0) } }); else this.emit({ serverContent: { turnComplete: true } }); break;
+      case 'response.done': if (this.cur && this.cur.ms) this.cur.done = true; if (this.pend.length) { this.tCall = performance.now(); this.tStop = 0; } if (this.pend.length) this.emit({ toolCall: { functionCalls: this.pend.splice(0) } }); else this.emit({ serverContent: { turnComplete: true } }); break;
       case 'error': console.warn('realtime:', e.error && e.error.message); if (e.error && /expired|invalid_api_key|session/.test(e.error.code || '')) this.close(4000, 'realtime_' + e.error.code); break;
     }
   }
@@ -54,7 +60,7 @@ class OAISock {
     if (ri && ri.video) return this.image(ri.video.data, ri.video.mimeType);
     if (ri && typeof ri.text === 'string') return this.say(ri.text, true);
     if (m.clientContent) { (m.clientContent.turns || []).forEach(t => (t.parts || []).forEach(p => { if (p.text) this.say(p.text, false); else if (p.inlineData) this.image(p.inlineData.data, p.inlineData.mimeType); })); if (m.clientContent.turnComplete) this.out({ type: 'response.create' }); return; }
-    if (m.toolResponse) { (m.toolResponse.functionResponses || []).forEach(f => this.out({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: f.id, output: typeof (f.response && f.response.result) === 'string' ? f.response.result : JSON.stringify(f.response || {}) } })); this.out({ type: 'response.create' }); }
+    if (m.toolResponse) { if (this.tCall) { this.toolMs = Math.round(performance.now() - this.tCall); this.tCall = 0; } this.tTool = performance.now(); (m.toolResponse.functionResponses || []).forEach(f => this.out({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: f.id, output: typeof (f.response && f.response.result) === 'string' ? f.response.result : JSON.stringify(f.response || {}) } })); this.out({ type: 'response.create' }); }
   }
   close(c, r) { try { this.ws.close(c || 1000, r); } catch (e) {} }
 }
@@ -84,9 +90,10 @@ const dayLine = (() => {
   try { localStorage.setItem('freyaLine', pick); } catch (e) {}
   return pick;
 })();
-const setStatus = t => { statusEl.textContent = t; };
-const setState = s => { orb.dataset.state = s; };
-const setBusy = b => document.body.classList.toggle('busy', !!b);
+let micMuted = false, micSrc = null; // see freyaMic below
+const setStatus = t => { if (micMuted && t === 'Listening…') t = 'Muted · type to talk, or unmute'; statusEl.textContent = t; };
+const setState = s => { if (s === 'listening' && micMuted) s = 'muted'; orb.dataset.state = s; document.body.dataset.fstate = s; window.dispatchEvent(new Event('freya-state')); };
+const setBusy = b => { document.body.classList.toggle('busy', !!b); window.dispatchEvent(new Event('freya-state')); };
 let idleMsg = greeting + '\n' + dayLine; // two calm lines: greeting, then her invitation
 setStatus(idleMsg);
 
@@ -589,8 +596,8 @@ async function connect(isReconnect) {
 async function refresh(e) {
   if (!active || connecting) return;
   if (retries++ >= 3) return stop('Connection dropped' + (e && e.reason ? ': ' + e.reason : '') + ". I'll pick up where we left off.", 'dropped');
-  connecting = true; setStatus('Reconnecting…'); setBusy(true);
-  try { await connect(true); connecting = false; setStatus('Listening…'); setBusy(false); }
+  connecting = true; setState('reconnecting'); setStatus('Reconnecting…'); setBusy(true);
+  try { await connect(true); connecting = false; setState('listening'); setStatus('Listening…'); setBusy(false); }
   catch (err) { connecting = false; stop(err.message); }
 }
 
@@ -607,26 +614,19 @@ function voiceBeat(on) {
     else if (r && r.left_sec != null && r.left_sec <= 120 && r.left_sec > 60) toast('About 2 minutes of voice left today');
   }, 60e3);
 }
-async function start() {
-  if (connecting) return; connecting = true;
-  setState('connecting'); setStatus('Connecting…'); clearCaptions();
-  window.freyaTiming = { t0: performance.now() };
-  try {
-    if (!navigator.onLine) throw new Error("You're offline. Check your connection and try again.");
-    buildOut();
-    // iOS: a 16 kHz mic context can come out silent or distorted, so record at the native rate and downsample to 16 kHz in the worklet.
-    micCtx = IOS ? new (window.AudioContext || window.webkitAudioContext)() : new AudioContext({ sampleRate: 16000 }); micCtx.resume().catch(() => {});
-    // The mic warms up while she connects (in parallel, not before).
-    const micP = (async () => {
+// Microphone: attached for a live session; muting detaches it completely (tracks stopped, nothing captured or sent),
+// while the session, her context, text and background tasks carry on. Unmuting re-attaches to the same session.
+async function attachMic() {
       const mc = micCtx;
       try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
       catch (e) { return false; }
       if (mc !== micCtx) return false;
-      await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([micCtx.sampleRate === 16000 ? WORKLET : WORKLET_RS], { type: 'application/javascript' })));
+      if (!micCtx.__pcm) { await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([micCtx.sampleRate === 16000 ? WORKLET : WORKLET_RS], { type: 'application/javascript' }))); micCtx.__pcm = true; }
       if (mc !== micCtx) { try { micStream && micStream.getTracks().forEach(t => t.stop()); } catch (e) {} return false; } // stopped while warming up
       micNode = new AudioWorkletNode(micCtx, 'pcm16');
-      micCtx.createMediaStreamSource(micStream).connect(micNode);
+      micSrc = micCtx.createMediaStreamSource(micStream); micSrc.connect(micNode);
       micNode.port.onmessage = e => {
+        if (micMuted) return; // muted: nothing leaves the phone
         const s = new Int16Array(e.data); let sum = 0; for (let i = 0; i < s.length; i += 4) sum += s[i] * s[i];
         micLevel = Math.max(micLevel, Math.min(1, Math.sqrt(sum / (s.length / 4)) / 6000));
         // Echo guard: while she's speaking (and just after), her own voice from the speaker must not count as him.
@@ -639,7 +639,35 @@ async function start() {
       };
       if (window.freyaTiming) freyaTiming.mic = Math.round(performance.now() - freyaTiming.t0);
       return true;
-    })().catch(() => false);
+}
+function detachMic() {
+  try { micSrc && micSrc.disconnect(); } catch (e) {} micSrc = null;
+  try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {} micNode = null;
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+}
+window.freyaMic = {
+  muted: () => micMuted,
+  async set(m) {
+    micMuted = !!m; document.body.classList.toggle('mic-muted', micMuted); updMicBtn();
+    if (active && window.freyaContext) freyaContext(micMuted ? 'mic muted: they can type, you cannot hear them' : 'mic unmuted: you can hear them again');
+    if (micMuted) { detachMic(); if (ws && ws.ws && ws.ws.readyState === 1) ws.out({ type: 'input_audio_buffer.clear' }); if (active) { setState('muted'); setStatus('Muted. Freya can still hear you by text.'); } }
+    else if (active) { const ok = await attachMic().catch(() => false); setState('listening'); setStatus(ok ? 'Listening…' : 'Mic unavailable. Type to talk to her below.'); }
+    return micMuted;
+  },
+  toggle() { return this.set(!micMuted); }
+};
+function updMicBtn() { const b = $('nx-mic'); if (!b) return; b.classList.toggle('off', micMuted); b.setAttribute('aria-pressed', String(micMuted)); b.querySelector('span').textContent = micMuted ? 'Unmute' : 'Mute'; }
+async function start() {
+  if (connecting) return; connecting = true;
+  setState('connecting'); setStatus('Connecting…'); clearCaptions();
+  window.freyaTiming = { t0: performance.now() };
+  try {
+    if (!navigator.onLine) throw new Error("You're offline. Check your connection and try again.");
+    buildOut();
+    // iOS: a 16 kHz mic context can come out silent or distorted, so record at the native rate and downsample to 16 kHz in the worklet.
+    micCtx = IOS ? new (window.AudioContext || window.webkitAudioContext)() : new AudioContext({ sampleRate: 16000 }); micCtx.resume().catch(() => {});
+    // The mic warms up while she connects (in parallel, not before).
+    const micP = micMuted ? Promise.resolve(true) : attachMic().catch(() => false);
     active = true; turnDone = false; finishing = null; himBuf = ''; herBuf = '';
     // Same conversation if he's back within 30 minutes (resume handle if still valid, else rebuilt from saved turns).
     try { localStorage.removeItem('freyaOpenQ'); } catch (e) {} if (window.freyaReplies) freyaReplies.hide();
@@ -660,6 +688,7 @@ async function start() {
     const micOk = await micP;
     if (window.freyaTiming) { freyaTiming.ready = Math.round(performance.now() - freyaTiming.t0); try { console.log('[freya] connect ms', JSON.stringify(freyaTiming)); } catch (e) {} }
     if (APP) try { FreyaAndroid.sessionActive(true); } catch (e) {}
+    if (micMuted) { setState('muted'); setStatus('Muted. Type to talk to her, or unmute.'); return; }
     setState('listening');
     setStatus(micOk ? (mode === 'onboarding' ? 'Setting you up · listening…' : 'Listening…') : 'Mic is off. Type to talk to her below.');
   } catch (e) {
@@ -668,19 +697,18 @@ async function start() {
 }
 
 function stop(msg, reason) {
-  voiceBeat(false);
+  voiceBeat(false); vflush();
   if (window.freyaEyes) freyaEyes.close('session');
   if (active) { endConv(reason || 'dropped', document.hidden); if (lastHerQ && Date.now() - lastHerQ.at < 15 * 60e3) writeLS('freyaOpenQ', lastHerQ); lastHerQ = null; } // keepalive: the page may be going away
   active = false; setBusy(false); document.body.classList.remove('tooling');
   if (window.freyaSpecial) { const was = window.freyaSpecial.mode; window.freyaSpecial = null; document.body.classList.remove('guest-on', 'practice-on', 'futures-on'); if (window.freyaNeuro) freyaNeuro.specialEnded(); if (was === 'futures' && window.freyaFutures) freyaFutures.voiceEnded(); }
   if (APP) try { FreyaAndroid.sessionActive(false); } catch (e) {}
   const s = ws; ws = null; try { s && s.close(1000); } catch (e) {}
-  try { micNode && micNode.disconnect(); } catch (e) {} micNode = null;
-  micStream && micStream.getTracks().forEach(t => t.stop()); micStream = null;
+  detachMic();
   sources.forEach(x => { try { x.stop(); } catch (e) {} }); sources.clear(); nextTime = 0;
   micCtx && micCtx.close().catch(() => {}); micCtx = null;
   outCtx && outCtx.close().catch(() => {}); outCtx = null; analyser = null; outGain = null;
-  $('textbar').hidden = true; $('redo').hidden = !(onboardingState.configured && onboardingState.status === 'complete');
+  $('textbar').hidden = document.body.dataset.neuroPage !== 'chat'; $('redo').hidden = !(onboardingState.configured && onboardingState.status === 'complete');
   setState('idle'); setStatus(msg || idleMsg);
   prefetchToken(1500); // the next tap connects instantly
 }
@@ -871,7 +899,7 @@ async function unlock() {
     rememberCred(cred.id);
     const st = await getJ('/api/auth/status').catch(() => ({})); if (st.user) setUser(st.user);
     authed = true; unlocked();
-  } catch (e) { err.textContent = e.name === 'NotAllowedError' ? (IOS && !myCred() ? 'No Neuro passkey on this iPhone yet. If you are new, open your invite link in Safari to set one up.' : 'Cancelled. Tap Unlock to try again.') : (e.message || 'Sign-in failed.'); }
+  } catch (e) { err.textContent = e.name === 'NotAllowedError' ? (EMAIL_READY ? (IOS && !myCred() ? 'No Neuro passkey on this iPhone yet. Sign in with an email code instead.' : 'Cancelled. Tap Unlock, or sign in with an email code.') : (IOS && !myCred() ? 'No Neuro passkey on this iPhone yet. If you are new, open your invite link in Safari to set one up.' : 'Cancelled. Tap Unlock to try again.')) : (e.message || 'Sign-in failed.'); if (EMAIL_READY) $('to-email').classList.add('strong'); }
 }
 function unlocked() { $('lock').hidden = true; loadOnboarding(); loadLife(); wakeGo(); a2hsMaybe(); }
 // Who this is: names in her lines and which owner-only bits of the screen exist.
@@ -902,7 +930,10 @@ async function inviteLanding() {
   const i = await getJ('/api/auth/invite?t=' + encodeURIComponent(INVITE)).catch(() => ({}));
   if (!i.valid) { try { localStorage.removeItem('neuroInvite'); } catch (e) {} $('inv-msg').textContent = 'This invite link has expired or was already used. Ask for a new one.'; $('btn-invite').hidden = true; return; }
   invInfo = i;
-  $('inv-msg').textContent = `Hi ${i.first}. You've been invited to try Neuro. Create a passkey (Face ID or Touch ID) and this becomes your own private account: nobody else can see it, and you won't need a password.`;
+  const caps = await pkCaps(); await emailReadyP;
+  $('btn-inv-email').hidden = !EMAIL_READY;
+  if (EMAIL_READY && !caps.platform) return emailFlow('signup', `Hi ${i.first}. You've been invited to Neuro. Enter your email and we'll send you a code to create your private account.`, true);
+  $('inv-msg').textContent = `Hi ${i.first}. You've been invited to try Neuro. Create a passkey (Face ID or Touch ID) and this becomes your own private account: nobody else can see it, and you won't need a password.` + (EMAIL_READY ? ' Or use your email if you prefer.' : '');
   $('inv-exp').textContent = 'Link valid until ' + new Date(i.expires_at).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (UK time), and works once.';
   // Fetch the passkey options now, so the tap goes straight to Face ID (iOS needs the prompt inside the tap).
   invitePrefetch().catch(e => { $('lock-err').textContent = e.message; });
@@ -911,10 +942,12 @@ async function inviteAccept() {
   const err = $('lock-err'); err.textContent = ''; const btn = $('btn-invite'); btn.disabled = true;
   try {
     const o = invOpts && Date.now() - invAt < 4 * 60e3 ? invOpts : await invitePrefetch(); invOpts = null;
-    const cred = await navigator.credentials.create({ publicKey: {
+    pkAbort = new AbortController(); pkPending = Date.now();
+    const cred = await navigator.credentials.create({ signal: pkAbort.signal, publicKey: {
       ...o, challenge: u2b(o.challenge), user: { ...o.user, id: u2b(o.user.id) },
       excludeCredentials: (o.excludeCredentials || []).map(c => ({ ...c, id: u2b(c.id) }))
     } });
+    pkPending = 0;
     const r = await post('/api/auth/invite-verify', { t: INVITE, response: {
       id: cred.id, rawId: b2u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment || undefined,
       clientExtensionResults: cred.getClientExtensionResults(),
@@ -928,14 +961,103 @@ async function inviteAccept() {
     if (IOS && !standalone()) { $('inv-done').textContent = `You're in, ${r.first}. Next, put Neuro on your Home Screen so it opens like an app.`; lockView('welcome'); a2hsSteps($('inv-steps')); try { localStorage.setItem('neuroA2hs', '1'); } catch (e) {} }
     else unlocked();
   } catch (e) {
-    err.textContent = e.name === 'NotAllowedError' ? (IOS ? 'Cancelled. Tap to try again. If Face ID never appeared, turn on iCloud Keychain (Settings → your name → iCloud → Passwords and Keychain), then tap again.' : 'Cancelled. Tap to try again.') : e.name === 'InvalidStateError' ? 'This device already has a passkey for this account. Go to the app and tap Unlock.' : (e.message || 'Setup failed.');
+    if (pkAbort && pkAbort.signal.aborted) return; // they chose email while the passkey sheet was open
+    if (EMAIL_READY && PK_FAIL.test(e.name || '')) { emailFlow('signup', `No problem${invInfo ? ', ' + invInfo.first : ''}. Let's use your email instead. It takes a few seconds.`); return; }
+    err.textContent = e.name === 'NotAllowedError' ? 'Cancelled. Tap to try again.' : e.name === 'InvalidStateError' ? 'This device already has a passkey for this account. Go to the app and tap Unlock.' : (e.message || 'Setup failed.');
     invitePrefetch().catch(() => {});
-  } finally { btn.disabled = false; }
+  } finally { btn.disabled = false; pkPending = 0; }
 }
+// ---------- email one-time code (sign-up with invite, sign-in, recovery) ----------
+// Passkeys stay the fast path; email is always there when a device can't (or won't) make one. Never sends anyone to Settings.
+let EMAIL_READY = false, pkAbort = null, pkPending = 0, emMode = 'signin', emAddr = '', emBack = 'unlock';
+const PK_FAIL = /NotAllowedError|InvalidStateError|NotSupportedError|SecurityError|AbortError|UnknownError|ConstraintError|TypeError/;
+const emailReadyP = getJ('/api/auth/status').then(s => { EMAIL_READY = !!s.email_ready; return s; }).catch(() => ({}));
+async function pkCaps() {
+  const out = { webauthn: !!window.PublicKeyCredential, platform: false };
+  if (!out.webauthn) return out;
+  try { if (PublicKeyCredential.getClientCapabilities) { const c = await PublicKeyCredential.getClientCapabilities(); if (c && (c.passkeyPlatformAuthenticator || c.userVerifyingPlatformAuthenticator)) out.platform = true; } } catch (e) {}
+  try { if (!out.platform && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) out.platform = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) {}
+  return out;
+}
+window.freyaPkCaps = pkCaps;
+// iOS can bounce to Settings instead of finishing the passkey: when they come back, email is right there.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pkPending && Date.now() - pkPending > 1500 && EMAIL_READY && !$('lock').hidden) { $('btn-inv-email').hidden = false; $('btn-inv-email').classList.add('strong'); $('lock-err').textContent = 'Passkey not working on this phone? Use your email instead.'; } });
+function emailFlow(mode, msg, noBack) {
+  if (pkAbort) try { pkAbort.abort(); } catch (e) {}
+  emMode = mode; $('lock').hidden = false; $('lock-err').textContent = ''; lockView('email');
+  $('em-msg').textContent = msg || (mode === 'signup' ? 'Enter your email and we\'ll send you a code to create your account.' : 'Enter the email on your Neuro account. We\'ll send you a 6-digit code.');
+  $('em-f1').hidden = false; $('em-f2').hidden = true; $('em-back').hidden = !!noBack; emBack = mode === 'signup' ? 'invite' : 'unlock';
+  setTimeout(() => $('em-addr').focus(), 60);
+}
+async function emailSend() {
+  const err = $('lock-err'); err.textContent = ''; emAddr = $('em-addr').value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(emAddr)) { err.textContent = 'That email address doesn\'t look right.'; return; }
+  const btn = $('em-f1').querySelector('button'); btn.disabled = true;
+  try {
+    const r = await post('/api/auth/email-start', { email: emAddr, purpose: emMode, t: emMode === 'signup' ? INVITE : undefined });
+    if (!r.ok) throw new Error(r.error === 'email_unavailable' ? 'Email codes aren\'t switched on yet. Use your passkey for now.' : (r.error || 'Couldn\'t send the code.'));
+    $('em-f1').hidden = true; $('em-f2').hidden = false; $('em-code').value = '';
+    $('em-sent').textContent = r.purpose === 'signin' && emMode === 'signup' ? `If ${emAddr} already has a Neuro account, we've sent a sign-in code to it. Otherwise we've sent a code to create yours. Check your inbox (and spam).` : emMode === 'signin' ? `If ${emAddr} has a Neuro account, a code is on its way. Check your inbox (and spam).` : `We've sent a code to ${emAddr}. Check your inbox (and spam).`;
+    setTimeout(() => $('em-code').focus(), 60);
+  } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
+}
+async function emailVerify() {
+  const err = $('lock-err'); err.textContent = ''; const code = $('em-code').value.replace(/\D/g, '');
+  if (code.length !== 6) { err.textContent = 'Enter the 6-digit code from the email.'; return; }
+  const btn = $('em-f2').querySelector('button'); btn.disabled = true;
+  try {
+    const r = await post('/api/auth/email-verify', { email: emAddr, code });
+    if (!r.ok) throw new Error(r.error || 'That code isn\'t right.');
+    try { localStorage.removeItem('neuroInvite'); } catch (e) {}
+    if (location.search) history.replaceState(null, '', '/');
+    const st = await getJ('/api/auth/status').catch(() => ({}));
+    authed = true; setUser(st.user || { first: r.first, name: r.name, owner: false });
+    await afterSignIn(r.first, r.created, st.user);
+  } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
+}
+// After an email sign-in: an optional passkey for next time, and (iPhone, in Safari) the Home Screen steps.
+async function afterSignIn(first, created, user) {
+  const caps = await pkCaps();
+  const offerPk = caps.platform && !INAPP && !myCred();
+  const iosA2hs = IOS && !standalone();
+  if (!offerPk && !iosA2hs) return unlocked();
+  $('inv-done').textContent = (created ? `You're in, ${first}.` : `Welcome back, ${first}.`) + (offerPk ? ' Want to sign in with Face ID next time? It\'s optional.' : '') + (iosA2hs ? ' Then put Neuro on your Home Screen so it opens like an app.' : '');
+  $('btn-add-pk').hidden = !offerPk; $('btn-add-pk').textContent = IOS ? 'Add Face ID for faster sign-in' : 'Add a passkey for faster sign-in';
+  $('inv-steps').innerHTML = ''; if (iosA2hs) { a2hsSteps($('inv-steps')); try { localStorage.setItem('neuroA2hs', '1'); } catch (e) {} }
+  $('btn-welcome').textContent = iosA2hs ? 'Continue in Safari for now' : 'Continue';
+  lockView('welcome');
+}
+// Add a passkey to the signed-in account (Settings, or right after an email sign-in). Any passkey provider.
+async function addPasskey() {
+  const o = await post('/api/auth/register-options', {});
+  if (!o.ok) throw new Error(o.error || 'Could not start.');
+  const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: u2b(o.challenge), user: { ...o.user, id: u2b(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map(c => ({ ...c, id: u2b(c.id) })) } });
+  const r = await post('/api/auth/register-verify', { response: { id: cred.id, rawId: b2u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment || undefined, clientExtensionResults: cred.getClientExtensionResults(),
+    response: { clientDataJSON: b2u(cred.response.clientDataJSON), attestationObject: b2u(cred.response.attestationObject), transports: cred.response.getTransports ? cred.response.getTransports() : [] } } });
+  if (!r.ok) throw new Error(r.error || 'Could not save the passkey.');
+  rememberCred(cred.id); return true;
+}
+// Settings: add / verify an email while signed in (the only way to link one to an existing account).
+window.freyaAuth = {
+  status: () => getJ('/api/auth/status'),
+  pkCaps, addPasskey,
+  emailStart: email => post('/api/auth/email-start', { email, purpose: 'add_email' }),
+  emailVerify: (email, code) => post('/api/auth/email-verify', { email, code })
+};
+$('btn-inv-email').addEventListener('click', () => emailFlow('signup', invInfo ? `Hi ${invInfo.first}. Enter your email and we'll send you a code to create your account.` : undefined));
+$('to-email').addEventListener('click', () => emailFlow('signin'));
+$('em-f1').addEventListener('submit', e => { e.preventDefault(); emailSend(); });
+$('em-f2').addEventListener('submit', e => { e.preventDefault(); emailVerify(); });
+$('em-code').addEventListener('input', e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v; if (v.length === 6) emailVerify(); });
+$('em-resend').addEventListener('click', () => { $('em-f2').hidden = true; $('em-f1').hidden = false; emailSend(); });
+$('em-change').addEventListener('click', () => { $('em-f2').hidden = true; $('em-f1').hidden = false; $('em-addr').focus(); });
+$('em-back').addEventListener('click', () => { $('lock-err').textContent = ''; if (emBack === 'invite' && INVITE && !INAPP) { lockView('invite'); invitePrefetch().catch(() => {}); } else if (INAPP && INVITE) inAppView(); else lockView('unlock'); });
+$('btn-add-pk').addEventListener('click', async () => { const b = $('btn-add-pk'); b.disabled = true; try { await addPasskey(); toast('Passkey added'); b.hidden = true; if (!(IOS && !standalone())) unlocked(); } catch (e) { $('lock-err').textContent = e.name === 'NotAllowedError' ? 'No problem. You can add one later in Settings.' : (e.message || 'Could not add a passkey.'); } finally { b.disabled = false; } });
+
 // ---------- iPhone: "Add to Home Screen" guide (Safari only, first visit) ----------
 const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 function a2hsSteps(el) {
-  el.innerHTML = `<ol class="a2hs-steps"><li>Tap the <b>Share</b> button <span aria-hidden="true">(the square with an arrow, at the bottom of Safari)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>, then open <b>Neuro</b> from your Home Screen and tap <b>Unlock</b>. Your passkey signs you in.</li></ol><p class="hint">Freya needs the microphone: allow it when she first asks.</p>`;
+  el.innerHTML = `<ol class="a2hs-steps"><li>Tap the <b>Share</b> button <span aria-hidden="true">(the square with an arrow, at the bottom of Safari)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>, then open <b>Neuro</b> from your Home Screen and ${myCred() ? 'tap <b>Unlock</b>. Your passkey signs you in.' : 'sign in once more with an email code (the Home Screen app keeps its own sign-in).'}</li></ol><p class="hint">Freya needs the microphone: allow it when she first asks.</p>`;
 }
 function a2hsMaybe() {
   if (!IOS || standalone()) return;
@@ -961,9 +1083,10 @@ $('to-recover').addEventListener('click', () => lockView('recover'));
 $('btn-recover').addEventListener('click', () => enrol($('recin').value.trim()));
 $('back-unlock').addEventListener('click', () => lockView('unlock'));
 async function boot() {
-  if (INVITE && INAPP) return inAppView();
+  if (INVITE && INAPP) { inAppView(); await emailReadyP; if (EMAIL_READY) { $('btn-inapp-email').hidden = false; $('btn-inapp-email').onclick = async () => { const i = await getJ('/api/auth/invite?t=' + encodeURIComponent(INVITE)).catch(() => ({})); if (i.valid) invInfo = i; emailFlow('signup', i.valid ? `Hi ${i.first}. Enter your email and we'll send you a code.` : 'This invite link has expired or was already used. Ask for a new one.', true); }; } return; }
   if (INVITE) { const s0 = await getJ('/api/auth/status').catch(() => ({})); if (s0.ok && s0.authed && s0.user && (!s0.user.owner || !INVITE_URL)) { try { localStorage.removeItem('neuroInvite'); } catch (e) {} history.replaceState(null, '', '/'); authed = true; setUser(s0.user); return unlocked(); } return inviteLanding(); }
   const s = await getJ('/api/auth/status').catch(() => ({ ok: false }));
+  EMAIL_READY = !!s.email_ready;
   if (s.ok && s.user) setUser(s.user);
   if (s.ok && s.authed) { authed = true; return unlocked(); }
   if (!s.ok) { authed = true; loadOnboarding(); return wakeGo(); } // memory not configured: voice-only mode
@@ -971,7 +1094,8 @@ async function boot() {
   // One tap: the fingerprint prompt appears straight away, but only where it can't turn into the iPhone
   // "use a passkey from another device" QR: a device that has set up here before, or a non-iPhone.
   const known = !!myCred();
-  if ($('unlock-new')) { $('unlock-new').hidden = !(IOS && !known); $('to-recover').hidden = IOS && !known; }
+  if ($('unlock-new')) { $('unlock-new').hidden = !(IOS && !known); $('to-recover').hidden = IOS && !known; if (EMAIL_READY) $('unlock-new').textContent = 'New to Neuro? Open the invite link you were sent. Already have an account? Unlock with your passkey, or sign in with an email code.'; }
+  $('to-email').hidden = !EMAIL_READY;
   if (s.enrolled && (known || !IOS)) unlock();
 }
 

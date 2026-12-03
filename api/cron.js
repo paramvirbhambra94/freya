@@ -69,6 +69,7 @@ async function commitTick() {
   try { r.commit = await require('./_commit').tick(claim, sendPush); } catch (e) { r.commit = 'error'; }
   try { r.review = await require('./_review').tick(claim, sendPush); } catch (e) { r.review = 'error'; }
   try { r.proactive = await require('./_proactive').tick(claim, sendPush); } catch (e) { r.proactive = 'error'; }
+  try { r.tasks = await require('./_seamless').sweep(1); } catch (e) { r.tasks = 'error'; }
   return r;
 }
 
@@ -117,7 +118,7 @@ async function ownerRun(req, res, othersSections) {
     // redesigns them with his partner. Salah tracking, evidence logging and Pray with Freya are unaffected.
     // Re-enable: set the PRAYER_ALERTS=on environment variable (Vercel), or flip PRAYER_ALERTS_DEFAULT below.
     const PRAYER_ALERTS_DEFAULT = false;
-    const prayerAlerts = process.env.PRAYER_ALERTS ? process.env.PRAYER_ALERTS === 'on' : PRAYER_ALERTS_DEFAULT;
+    const prayerAlerts = (process.env.PRAYER_ALERTS ? process.env.PRAYER_ALERTS === 'on' : PRAYER_ALERTS_DEFAULT) && require('./_neuro').islamicOn(s.profile || {}); // Islamic Mode off: no prayer nudges at all
     if (!prayerAlerts) out.push('prayer_alerts_paused');
     for (const [i, n] of (prayerAlerts ? NAMES : []).entries()) {
       const p = today.prayers[n], a = toMin(p.adhan), q = p.iqamah ? toMin(p.iqamah) : a + 10;

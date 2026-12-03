@@ -16,7 +16,7 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css?v=neuro45">
+<link rel="stylesheet" href="/style.css?v=neuro46">
 </head>
 <body>
 <div id="splash" aria-hidden="true"><img src="/brand/neuro-logo.svg" width="280" height="84" alt=""></div><script>(function(){var s=document.getElementById("splash");setTimeout(function(){s.remove()},650)})();</script>
@@ -53,7 +53,7 @@
 <section id="nx-sheet" hidden aria-modal="true" role="dialog"><div class="nx-sheet-in"><div class="nx-sheet-head"><button id="nx-sheet-back" class="link" aria-label="Back">‹ Back</button><strong id="nx-sheet-title"></strong><span></span></div><div id="nx-sheet-body"></div></div></section>
 <div id="nx-listen" hidden role="status"><i></i><span id="nx-listen-t">Sleep Focus listening</span><button id="nx-listen-stop">Stop</button></div>
 <div id="nx-guestbar" hidden role="status"><span id="nx-guest-t">Guest chat</span><button id="nx-guest-end">End</button></div>
-<script src="/futures-model.js?v=1" defer></script><script src="/futures.js?v=10" defer></script><script src="/neuro-shell.js?v=42" defer></script>
+<script src="/futures-model.js?v=1" defer></script><script src="/futures.js?v=10" defer></script><script src="/neuro-shell.js?v=43" defer></script>
 <form id="textbar" hidden autocomplete="off"><input id="textin" placeholder="Type to Freya…" enterkeyhint="send"><button>Send</button></form>
 <div id="toast" aria-live="polite"></div>
 <section id="a2hs" hidden role="dialog" aria-label="Add Neuro to your Home Screen"><div class="sheet"><p class="kicker">Put Neuro on your Home Screen</p><div id="a2hs-steps"></div><button id="a2hs-close">Got it</button></div></section>
@@ -85,10 +85,12 @@
     <div data-v="invite" hidden>
       <p id="inv-msg">Checking your invite…</p>
       <button id="btn-invite">Create your passkey</button>
+      <button id="btn-inv-email" class="ghost em-alt" hidden>Use email instead</button>
       <p id="inv-exp" class="hint"></p>
     </div>
     <div data-v="welcome" hidden>
       <p id="inv-done"></p>
+      <button id="btn-add-pk" hidden>Add Face ID for faster sign-in</button>
       <div id="inv-steps"></div>
       <button id="btn-welcome" class="ghost">Continue in Safari for now</button>
     </div>
@@ -101,16 +103,25 @@
       <p id="inapp-msg">Open Neuro in Safari to set up your passkey.</p>
       <ol class="a2hs-steps" id="inapp-steps"></ol>
       <button id="btn-inapp-copy">Copy link</button>
+      <button id="btn-inapp-email" class="link" hidden>Or continue here with your email</button>
     </div>
     <div data-v="unlock" hidden>
       <p id="unlock-new" class="hint" hidden>New to Neuro? Open the invite link you were sent, in Safari, to set up your own passkey. Already set up on this iPhone? Tap Unlock.</p>
       <button id="btn-unlock">Unlock</button>
-      <button id="to-recover" class="link">New phone? Use your recovery code</button>
+      <button id="to-email" class="ghost em-alt" hidden>Sign in with email code</button>
+      <button id="to-recover" class="link">Owner recovery code</button>
     </div>
     <div data-v="recover" hidden>
       <p>Enter your recovery code to add this device.</p>
       <input id="recin" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off">
       <div class="row"><button id="back-unlock" class="link">Back</button><button id="btn-recover">Add this device</button></div>
+    </div>
+    <div data-v="email" hidden>
+      <p id="em-msg">Enter your email and we'll send you a 6-digit code.</p>
+      <form id="em-f1" class="em-form" novalidate><input id="em-addr" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" aria-label="Email address"><button>Send code</button></form>
+      <form id="em-f2" class="em-form" hidden novalidate><p id="em-sent" class="hint"></p><input id="em-code" class="em-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="6-digit code"><button>Verify</button>
+        <div class="row em-links"><button type="button" id="em-resend" class="link">Send a new code</button><button type="button" id="em-change" class="link">Change email</button></div></form>
+      <button id="em-back" class="link">Back</button>
     </div>
     <p id="lock-err" class="err"></p>
   </div>
@@ -136,8 +147,8 @@
     <button id="commit">Sign &amp; commit</button>
   </div>
 </section>
-<script src="/app.js?v=mu9"></script>
+<script src="/app.js?v=mu10"></script>
 <script src="/sections.js"></script>
-<script src="/eyes.js"></script>
+<script src="/eyes.js?v=2"></script>
 <script src="/freya-entity.js?v=07" defer></script></body>
 </html>

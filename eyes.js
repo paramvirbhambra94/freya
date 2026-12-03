@@ -17,21 +17,63 @@ const EME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah'; // wh
     pickingAt = Date.now(); const i = document.createElement('input'); i.type = 'file'; i.accept = accept; if (capture) i.setAttribute('capture', 'environment');
     i.onchange = () => { pickingAt = 0; res(i.files && i.files[0] || null); }; i.addEventListener('cancel', () => { pickingAt = 0; res(null); }); i.click();
   });
+  // Attachment sheet: a calm bottom sheet (navy, teal, a touch of violet). What it says about privacy is what happens:
+  // live camera frames are never stored; photos/videos/documents are read for this conversation and only kept if you
+  // ask her to save them.
+  const IC = {
+    live: '<svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h8A2.5 2.5 0 0 1 16 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 15.5z"/><path d="M16 10.5l5-3v9l-5-3"/><circle cx="7" cy="9.5" r=".6"/></svg>',
+    photo: '<svg viewBox="0 0 24 24"><path d="M4 8.5h3l1.6-2.3h6.8L17 8.5h3v10H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>',
+    video: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/></svg>',
+    gal: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5"/><circle cx="15.5" cy="9" r="1.4"/></svg>',
+    doc: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4.5 4.5v12.5H7z"/><path d="M14 3.5V8h4.5M9.5 12.5h6M9.5 15.5h6M9.5 18h3.5"/></svg>'
+  };
+  function closeSheet() { const s = $('att-sheet'); if (!s || s.classList.contains('closing')) return; s.classList.add('closing'); setTimeout(() => s.remove(), 220); document.removeEventListener('keydown', escKey); }
+  const escKey = e => { if (e.key === 'Escape') closeSheet(); };
   function menu() {
-    card(`<p class="kicker">Show Freya</p><div class="eyemenu">
-      <button id="em-live"><b>Live camera</b><small>Point your phone and talk. She watches with you; nothing is saved.</small></button>
-      <button id="em-cap" class="ghost"><b>Photo or video</b><small>Take a photo or record a short clip for her.</small></button>
-      <button id="em-gal" class="ghost"><b>Gallery</b><small>Pick a photo or video you already have.</small></button>
-    </div><button id="em-x" class="link">Not now</button>`);
-    $('em-x').onclick = hideCard;
-    $('em-live').onclick = () => { hideCard(); openCam(); };
-    $('em-gal').onclick = async () => { hideCard(); const f = await pick('image/*,video/*'); if (f) share(f); };
-    $('em-cap').onclick = () => {
-      $('card-body').innerHTML = `<p class="kicker">Photo or video</p><div class="row"><button id="em-ph">Take a photo</button><button id="em-vd" class="ghost">Record a clip</button></div><button id="em-x2" class="link">Back</button>`;
-      $('em-x2').onclick = menu;
-      $('em-ph').onclick = async () => { hideCard(); const f = await pick('image/*', true); if (f) share(f); };
-      $('em-vd').onclick = async () => { hideCard(); const f = await pick('video/*', true); if (f) share(f); };
-    };
+    if ($('att-sheet')) return;
+    const s = document.createElement('div'); s.id = 'att-sheet'; s.setAttribute('role', 'dialog'); s.setAttribute('aria-modal', 'true'); s.setAttribute('aria-label', 'Show Freya something');
+    s.innerHTML = `<div class="att-scrim"></div><div class="att-panel"><i class="att-grab" aria-hidden="true"></i>
+      <div class="att-head"><p>Show Freya</p><small>She looks with you and helps straight away.</small></div>
+      <button class="att-live" data-a="live"><span class="att-ic">${IC.live}</span><span><b>Live camera</b><small>Point and talk. She watches with you · nothing is saved</small></span><em aria-hidden="true">›</em></button>
+      <div class="att-grid">
+        <button data-a="photo"><span class="att-ic">${IC.photo}</span><b>Take photo</b></button>
+        <button data-a="video"><span class="att-ic">${IC.video}</span><b>Record video</b></button>
+        <button data-a="gal"><span class="att-ic">${IC.gal}</span><b>Gallery</b></button>
+        <button data-a="doc"><span class="att-ic">${IC.doc}</span><b>Documents</b></button>
+      </div>
+      <p class="att-note">Files aren't stored unless you ask her to save one. She keeps a short note of what you showed her, like the rest of the conversation.</p>
+      <button class="att-x" data-a="x">Not now</button></div>`;
+    document.body.appendChild(s); document.addEventListener('keydown', escKey);
+    requestAnimationFrame(() => s.classList.add('open'));
+    const panel = s.querySelector('.att-panel'); let y0 = null;
+    panel.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
+    panel.addEventListener('touchmove', e => { if (y0 != null) { const d = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = `translateY(${d}px)`; } }, { passive: true });
+    panel.addEventListener('touchend', e => { const d = y0 == null ? 0 : (e.changedTouches[0].clientY - y0); y0 = null; panel.style.transform = ''; if (d > 80) closeSheet(); });
+    s.querySelector('.att-scrim').onclick = closeSheet;
+    s.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+      const a = b.dataset.a; closeSheet();
+      if (a === 'live') return openCam();
+      if (a === 'photo') { const f = await pick('image/*', true); if (f) share(f); }
+      if (a === 'video') { const f = await pick('video/*', true); if (f) share(f); }
+      if (a === 'gal') { const f = await pick('image/*,video/*'); if (f) share(f); }
+      if (a === 'doc') { const f = await pick('application/pdf,.pdf,text/plain,.txt,.md,text/markdown,.csv,text/csv'); if (f) shareDoc(f); }
+    });
+    setTimeout(() => { const f = s.querySelector('.att-live'); f && f.focus({ preventScroll: true }); }, 60);
+  }
+  // Documents: read server-side for this conversation (not stored), then Freya talks it through.
+  async function shareDoc(file) {
+    const okType = /pdf|^text\//.test(file.type || '') || /\.(pdf|txt|md|csv)$/i.test(file.name || '');
+    if (!okType) return toast('PDF or text documents only for now');
+    if (file.size > 3.0e6) return toast("That document is too big (max 3 MB).");
+    toast('Reading your document…');
+    const data = await blobB64(file);
+    const sess = ensureSession();
+    let r = null; try { r = await post('/api/state', { action: 'sx_doc_read', name: String(file.name || 'document').slice(0, 120), mime: file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain'), data }); } catch (e) { r = null; }
+    if (!r || !r.ok) return toast(r && r.error === 'no_ai' ? 'Document reading is not available right now.' : 'Couldn’t read that document.');
+    if (!(await sess)) return toast('Couldn’t reach her just now. Try again in a moment.');
+    lastMedia = { file, at: Date.now(), kind: 'document' };
+    pushTurn('user', `(shared a document: ${r.title || file.name})`);
+    cue(`(Cue, not their words: ${EME()} just shared a document, "${String(r.title || file.name).replace(/"/g, "'")}". What it contains, read by the app just now: ${r.summary} Key points: ${(r.points || []).join(' | ')}. In one or two sentences say what it is and the single most useful thing you can do with it, then ask what they want. Quote figures only from these points; if something is unclear say so.)`);
   }
   btn.addEventListener('click', () => { if (!authed) return showLock(); menu(); });
 

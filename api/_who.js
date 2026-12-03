@@ -41,7 +41,8 @@ const RULES = [
   [/\bEesah\b/g, () => first()],
   // Gender-neutral for everyone but the owner: no "he/him/his" about the person Freya is talking to.
   [/\bhigh value man\b/g, () => 'high value person'],
-  [/\bMuslim man\b/g, () => 'Muslim']
+  [/\bMuslim man\b/g, () => 'Muslim'],
+  [/\bMind & Deen\b/g, () => 'Mind'] // Deen lives behind the home Salah button (Islamic Mode), not in Life
 ];
 function personalize(text) {
   if (isOwner() || typeof text !== 'string') return text;

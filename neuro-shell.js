@@ -24,7 +24,7 @@
   const fail = (el, e) => { el.innerHTML = `<p class="nx-empty">${esc(e.message || e)}</p>`; };
   const lvl = v => `<i class="nx-chip ${esc(v)}">${esc(v)}</i>`;
   const ukTime = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  let prefs = { islamicMode: true, learning: {}, mode: { mode: 'available' } };
+  let prefs = { islamicMode: null, learning: {}, mode: { mode: 'available' } };
   let page = 'home';
 
   // ---------------- header ----------------
@@ -215,28 +215,40 @@
 
   // ---------------- chat ----------------
   function renderChat() {
-    root.innerHTML = `<section class="nx-quick" aria-label="Quick actions"><button id="nx-hist"><b aria-hidden="true">◷</b><span>History</span></button><button id="nx-cam"><b aria-hidden="true">◎</b><span>Camera</span></button><button id="nx-chk"><b aria-hidden="true">✓</b><span>Check in</span></button><button id="nx-fut"><b aria-hidden="true">✦</b><span>Futures</span></button></section>`;
-    $('nx-chk').onclick = () => window.freyaCheckin && freyaCheckin();
-    $('nx-fut').onclick = () => go('futures');
+    // Calm by design: the orb, her live state, and three controls. History · Mic · Camera. Text is always below.
+    root.innerHTML = `<p class="nx-vstate" id="nx-vstate" role="status" aria-live="polite"><i></i><span>Standby</span></p>
+      <section class="nx-ctl" aria-label="Voice controls"><button id="nx-hist" class="nx-side"><b aria-hidden="true">◷</b><span>History</span></button>
+      <button id="nx-mic" class="nx-mic" aria-pressed="false" aria-label="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true" class="on"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="off"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.5 6.5 0 0 1-.6 2.7M12 17.5V21M8.5 21h7M4 4l16 16"/></svg><span>Mute</span></button>
+      <button id="nx-cam" class="nx-side"><b aria-hidden="true">◎</b><span>Camera</span></button></section>`;
     $('nx-hist').onclick = () => { if (!$('hist').hidden) $('hist').click(); else say('History appears once you are unlocked.'); };
     $('nx-cam').onclick = () => { if (window.freyaEyes && $('eye')) $('eye').click(); };
-    loadAware();
+    $('nx-mic').onclick = async () => { if (!window.freyaMic) return; const m = await freyaMic.toggle(); say(m ? 'Mic off. Nothing is being heard. Type any time.' : 'Mic on.'); vstate(); };
+    if (window.freyaMic) { const b = $('nx-mic'); b.classList.toggle('off', freyaMic.muted()); b.setAttribute('aria-pressed', String(freyaMic.muted())); b.querySelector('span').textContent = freyaMic.muted() ? 'Unmute' : 'Mute'; }
+    vstate();
   }
-  // What Freya is holding in mind right now (from the same evidence as the briefing); tap one to talk it through.
-  async function loadAware() {
-    const sec = document.createElement('section'); sec.className = 'nx-aware'; sec.id = 'nx-aware'; sec.setAttribute('aria-label', "On Freya's mind"); root.appendChild(sec);
-    try {
-      const d = await api('neuro=briefing'); if (!$('nx-aware')) return;
-      if (d.private) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Private mode · hidden.</p>'; return; }
-      const rank = { high: 0, risk: 0, watch: 1, warn: 1, info: 2, good: 3 }, icon = { deen: '☾', work: '▤', finance: '£', physical: '＋', mind: '◈', assistant: '✓', commit: '◷' };
-      const items = (d.items || []).slice().sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3)).slice(0, 3);
-      const link = (d.links || [])[0];
-      if (!items.length && !link) { sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p><p class="nx-empty">Nothing pressing. Tell her what you are working on and she will keep track.</p>'; return; }
-      sec.innerHTML = '<p class="nx-k">On Freya\'s mind</p>' + items.map((i, n) => `<button class="nx-aw ${esc(i.level || '')}" data-n="${n}"><b aria-hidden="true">${icon[i.domain] || '•'}</b><span>${esc(i.text)}</span></button>`).join('') +
-        (link ? `<button class="nx-aw link-row" data-l="1"><b aria-hidden="true">⟷</b><span>${esc(link.text)}<small>Pattern, inferred</small></span></button>` : '');
-      sec.querySelectorAll('.nx-aw').forEach(b => b.onclick = () => { const t = b.dataset.l ? link.text + ' (an inferred pattern, not a certainty)' : items[+b.dataset.n].text; window.freyaCue && freyaCue('He tapped this on his Freya screen and wants to talk it through briefly: "' + t.replace(/"/g, "'") + '". Start with the one thing that matters, then ask what he wants to do.'); });
-    } catch (e) { sec.remove(); }
+  // Sign-in: passkeys on this account, add one on this device (any provider), and a verified email for new devices/recovery.
+  async function secCard() {
+    const el = $('n-sec-b'); if (!el || !window.freyaAuth) return;
+    let st = {}; try { st = await freyaAuth.status(); } catch (e) {}
+    const u = st.user || {}, caps = await freyaAuth.pkCaps();
+    el.innerHTML = `<div class="nx-secrow"><span><strong>Passkey</strong><small>${u.passkeys ? u.passkeys + (u.passkeys === 1 ? ' passkey' : ' passkeys') + ' on your account' : 'None yet'}</small></span>${caps.webauthn ? '<button class="ghost" id="n-addpk">Add on this device</button>' : ''}</div>
+      ${st.email_ready ? `<div class="nx-secrow"><span><strong>Email</strong><small>${u.email ? esc(u.email) + ' · verified' : 'Add one to sign in on new devices and to recover your account'}</small></span>${u.email ? '' : '<button class="ghost" id="n-addem">Add email</button>'}</div><div id="n-emf" hidden><div class="nx-emrow"><input id="n-em" type="email" autocomplete="email" placeholder="you@example.com" aria-label="Email"><button id="n-emgo">Send code</button></div><div class="nx-emrow" id="n-emc" hidden><input id="n-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" aria-label="Code"><button id="n-emok">Verify</button></div></div>` : ''}
+      <p class="nx-small" id="n-sec-s"></p>`;
+    const msg = t => { $('n-sec-s').textContent = t; };
+    if ($('n-addpk')) $('n-addpk').onclick = async e => { e.target.disabled = true; try { await freyaAuth.addPasskey(); msg('Passkey added. Next time just tap Unlock.'); secCard(); } catch (x) { msg(x.name === 'NotAllowedError' ? 'Cancelled. You can try again any time.' : x.name === 'InvalidStateError' ? 'This device already has a passkey for your account.' : (x.message || 'Could not add a passkey.')); } finally { e.target.disabled = false; } };
+    if ($('n-addem')) $('n-addem').onclick = () => { $('n-emf').hidden = false; $('n-addem').hidden = true; $('n-em').focus(); };
+    if ($('n-emgo')) $('n-emgo').onclick = async () => { const r = await freyaAuth.emailStart($('n-em').value.trim().toLowerCase()); if (!r.ok) return msg(r.error || 'Could not send the code.'); $('n-emc').hidden = false; $('n-code').focus(); msg('Code sent. Check your inbox (and spam).'); };
+    if ($('n-emok')) $('n-emok').onclick = async () => { const r = await freyaAuth.emailVerify($('n-em').value.trim().toLowerCase(), $('n-code').value); if (!r.ok) return msg(r.error || 'That code isn\'t right.'); msg('Email verified.'); setTimeout(secCard, 600); };
   }
+
+  // One honest word for what she is doing right now.
+  function vstate() {
+    const el = $('nx-vstate'); if (!el) return;
+    const st = ($('orb') && $('orb').dataset.state) || 'idle', busy = body.classList.contains('busy');
+    const k = st === 'reconnecting' ? 'reconnecting' : st === 'connecting' ? 'connecting' : st === 'speaking' ? 'speaking' : st === 'muted' ? (busy ? 'processing' : 'muted') : st === 'listening' ? (busy ? 'processing' : 'listening') : 'standby';
+    el.dataset.k = k; el.querySelector('span').textContent = { reconnecting: 'Reconnecting', connecting: 'Connecting', speaking: 'Speaking', muted: 'Muted', processing: 'Thinking', listening: 'Listening', standby: 'Standby' }[k];
+  }
+  window.addEventListener('freya-state', vstate);
 
   // ---------------- life spaces ----------------
   const SPACES = () => [
@@ -608,6 +620,7 @@
     const tog = (attrs, title, sub) => `<label class="nx-toggle"><span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" ${attrs}><i aria-hidden="true"></i></label>`;
     root.innerHTML = `<h1 class="nx-title">Settings</h1>
       <section class="nx-card nx-slcard"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2></div><p class="nx-small">Freya listens to your night on this phone and notes snoring, coughs, talking, movement and quiet spells. No audio leaves your phone.</p><button class="nx-wide" id="nx-sl-set">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button></section>
+      <section class="nx-card" id="n-sec"><div class="nx-card-h"><h2>Sign-in</h2></div><div id="n-sec-b"><p class="nx-small">Loading…</p></div></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Islamic Mode</h2></div>${tog(`id="n-islamic" ${prefs.islamicMode ? 'checked' : ''}`, 'Include deen', 'Salah, Mind &amp; Deen, wisdom and emergency deen')}<p class="nx-small" id="n-islamic-status">${prefs.configured ? 'Saved.' : 'On because you already use deen features.'}</p></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Learning you</h2><span class="nx-tag">Opt-in</span></div>
         ${tog(`data-l="conversations" ${L.conversations ? 'checked' : ''}`, 'Conversations', 'Your own words only')}
@@ -631,7 +644,8 @@
     $('nx-sl-set').onclick = () => sleep.open();
     // Shorter Settings: Sleep Focus and Islamic Mode stay open; the rest fold into tappable headers.
     root.querySelectorAll(':scope > .nx-card').forEach((c, i) => { if (i < 2) return; const h = c.querySelector('.nx-card-h'); if (!h) return; c.classList.add('nx-coll', 'nx-collapsed'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', 'false'); const t = () => { const open = c.classList.toggle('nx-collapsed') === false; h.setAttribute('aria-expanded', String(open)); }; h.onclick = e => { if (e.target.closest('input,button,a,select')) return; t(); }; h.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t(); } }; });
-    $('n-islamic').onchange = async e => { const v = e.target.checked; e.target.disabled = true; try { await act('neuro_islamic_mode', { enabled: v }); prefs.islamicMode = v; prefs.configured = true; $('n-islamic-status').textContent = 'Saved.'; body.classList.toggle('no-deen', !v); } catch (x) { e.target.checked = !v; $('n-islamic-status').textContent = x.message; } finally { e.target.disabled = false; } };
+    secCard();
+    $('n-islamic').onchange = async e => { const v = e.target.checked; e.target.disabled = true; try { await act('neuro_islamic_mode', { enabled: v }); prefs.islamicMode = v; prefs.configured = true; $('n-islamic-status').textContent = 'Saved.'; body.classList.toggle('no-deen', !v); body.classList.toggle('deen-on', v); } catch (x) { e.target.checked = !v; $('n-islamic-status').textContent = x.message; } finally { e.target.disabled = false; } };
     root.querySelectorAll('[data-l]').forEach(i => i.onchange = async () => { try { const r = await act('neuro_learning', { [i.dataset.l]: i.checked, checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); say('Saved'); } catch (e) { i.checked = !i.checked; say(e.message); } });
     $('nx-cit').onchange = async () => { try { const r = await act('neuro_learning', { checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); } catch (e) { say(e.message); } };
     $('nx-gf').onsubmit = e => { e.preventDefault(); confirmGuest($('nx-gn').value || 'a guest', 15); };
@@ -873,7 +887,7 @@
 
   // ---------------- preferences + API for app.js ----------------
   async function loadPrefs() {
-    try { const p = await api('neuro=preferences'); prefs = { ...prefs, ...p }; if (p.learning) native('setLearning', JSON.stringify(p.learning)); sleep.resumeNative(); if (typeof p.islamicMode === 'boolean') body.classList.toggle('no-deen', !p.islamicMode); if (p.guest && !(window.freyaSpecial && freyaSpecial.mode === 'guest')) act('neuro_guest', { on: false }).catch(() => {}); } catch (e) {}
+    try { const p = await api('neuro=preferences'); prefs = { ...prefs, ...p }; if (p.learning) native('setLearning', JSON.stringify(p.learning)); sleep.resumeNative(); if (typeof p.islamicMode === 'boolean') { body.classList.toggle('no-deen', !p.islamicMode); body.classList.toggle('deen-on', p.islamicMode); } if (p.guest && !(window.freyaSpecial && freyaSpecial.mode === 'guest')) act('neuro_guest', { on: false }).catch(() => {}); } catch (e) {}
     renderModeBar(); if (page === 'settings' || page === 'life') render();
   }
   window.freyaNeuro = {

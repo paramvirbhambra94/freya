@@ -591,7 +591,7 @@ body:not(.mini)[data-neuro-page=chat] #textbar:not([hidden]){display:flex!import
 #nx-listen i{width:9px;height:9px;border-radius:50%;background:var(--bad);animation:nxblink 1.4s ease-in-out infinite}
 @keyframes nxblink{50%{opacity:.25}}
 #nx-listen button,#nx-guestbar button{min-height:32px;padding:0 12px;border-radius:999px;background:#ffffff14;border:1px solid #ffffff30;color:inherit;font-size:12px}
-body.no-deen #sbtn{display:none!important}
+html body:not(.deen-on) #sbtn#sbtn,html body:not(.deen-on) .deen-only{display:none!important}
 body:not(.mini):not([data-neuro-page=home]):not([data-neuro-page=chat]) #sbtn{display:none!important}
 body:not(.mini) #eyes{display:none}
 body:not(.mini)[data-neuro-page=chat] #eyes:not([hidden]){display:block}
@@ -1274,3 +1274,63 @@ details.nx-manual[open]>summary{border-bottom:1px solid #ffffff0d}
 .nx-fp-items li{align-items:flex-start}
 .nx-fp-items .tx .a{margin-top:9px;display:flex}
 .nx-fp-items .nx-whyb{align-self:flex-start!important;margin:-8px 0 0!important}
+/* ---- Freya screen (seamless): live state + History · Mic · Camera ---- */
+.nx-vstate{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto;padding:5px 12px;border-radius:999px;background:#0d1a2b;border:1px solid #1d2c44;color:var(--sil,#8fa3bf);font-size:12px;letter-spacing:.08em;text-transform:uppercase;width:max-content}
+.nx-vstate i{width:7px;height:7px;border-radius:50%;background:#5b6f8a}
+.nx-vstate[data-k=listening] i{background:var(--teal,#37d6cf);box-shadow:0 0 0 0 #37d6cf88;animation:nxpulse 1.6s infinite}
+.nx-vstate[data-k=speaking] i{background:#8fe9ff;animation:nxpulse 1s infinite}
+.nx-vstate[data-k=processing] i{background:#a98bff;animation:nxpulse .9s infinite}
+.nx-vstate[data-k=muted] i{background:#ff9a8a}.nx-vstate[data-k=muted]{color:#ffc9bf;border-color:#ff9a8a44}
+.nx-vstate[data-k=reconnecting] i,.nx-vstate[data-k=connecting] i{background:#ffc86b;animation:nxpulse .7s infinite}
+@keyframes nxpulse{0%{box-shadow:0 0 0 0 currentColor;opacity:1}70%{box-shadow:0 0 0 7px transparent;opacity:.75}100%{opacity:1}}
+.nx-ctl{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;max-width:420px;width:100%;margin:2px auto 0}
+.nx-ctl .nx-side{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--ice);font-size:var(--fs-xs,13px);font-weight:500}
+.nx-ctl .nx-side b{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:#37d6cf14;color:var(--teal);font-weight:400}
+.nx-mic{position:relative;display:grid;justify-items:center;align-content:center;gap:3px;width:76px;height:76px;border-radius:50%;padding:0;background:radial-gradient(circle at 50% 35%,#16374a,#0b1a2a 70%);border:1.5px solid #37d6cf88;color:#c6fff7;box-shadow:0 0 0 6px #37d6cf10,0 8px 26px #37d6cf22;font-size:10.5px;font-weight:600;letter-spacing:.04em;transition:transform .15s,box-shadow .25s,border-color .25s}
+.nx-mic svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.nx-mic svg.off{display:none}.nx-mic.off svg.on{display:none}.nx-mic.off svg.off{display:block}
+.nx-mic.off{background:radial-gradient(circle at 50% 35%,#3a2030,#1a0f19 70%);border-color:#ff9a8a99;color:#ffd2ca;box-shadow:0 0 0 6px #ff9a8a12,0 8px 26px #ff9a8a22}
+.nx-mic:active{transform:scale(.95)}
+body[data-fstate=listening] .nx-mic:not(.off){box-shadow:0 0 0 6px #37d6cf18,0 0 30px #37d6cf44}
+.orb[data-state=muted]{filter:saturate(.55) brightness(.85)}
+body:not(.mini)[data-neuro-page=chat] #nx-root{padding-bottom:64px}
+/* ---- Attachment bottom sheet (Show Freya) ---- */
+#att-sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+#att-sheet .att-scrim{position:absolute;inset:0;background:#030812b3;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .22s}
+#att-sheet .att-panel{position:relative;width:100%;max-width:520px;padding:10px 18px calc(18px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;
+  background:radial-gradient(120% 80% at 85% -10%,#7a5cff22,transparent 55%),radial-gradient(90% 70% at 0% 0%,#37d6cf18,transparent 60%),linear-gradient(180deg,#0f1c31,#0a1322);
+  border:1px solid #2a3d5c;border-bottom:0;box-shadow:0 -18px 50px #00000080,inset 0 1px 0 #ffffff10;transform:translateY(105%);transition:transform .26s cubic-bezier(.2,.8,.2,1)}
+#att-sheet.open .att-scrim{opacity:1}#att-sheet.open .att-panel{transform:none}
+#att-sheet.closing .att-scrim{opacity:0}#att-sheet.closing .att-panel{transform:translateY(105%)}
+.att-grab{display:block;width:40px;height:4px;border-radius:4px;background:#3a4e6e;margin:0 auto 12px}
+.att-head p{margin:0;color:#e9f4ff;font-size:19px;font-weight:600;letter-spacing:-.02em}.att-head small{display:block;margin-top:3px;color:#8fa3bf;font-size:13px}
+.att-head{margin:0 2px 14px}
+#att-sheet button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.att-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,#37d6cf26,#7a5cff1f);border:1px solid #37d6cf33;color:#7ff0e8;flex-shrink:0}
+.att-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.att-live{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px;border-radius:18px;background:linear-gradient(135deg,#123048,#0f2236 60%,#1a1b3a);border:1px solid #37d6cf55;color:#e9f4ff;box-shadow:0 6px 24px #37d6cf14}
+.att-live b{display:block;font-size:15.5px;font-weight:600}.att-live small{display:block;color:#9fb6cf;font-size:12.5px;margin-top:2px;line-height:1.35}
+.att-live em{margin-left:auto;color:#37d6cf;font-style:normal;font-size:22px}
+.att-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px}
+.att-grid button{display:grid;justify-items:center;gap:8px;padding:14px 4px 12px;border-radius:16px;background:#0e1a2c;border:1px solid #22344f;color:#d8e7f3}
+.att-grid button b{font-size:12px;font-weight:500;white-space:nowrap}
+.att-grid button:active,.att-live:active{transform:scale(.97)}
+.att-note{margin:14px 4px 6px;color:#7f93ad;font-size:12px;line-height:1.45;text-align:center}
+.att-x{display:block;width:100%;margin-top:4px;padding:12px;border-radius:14px;background:none;border:0;color:#9fb6cf;font-size:14px}
+@media (max-width:350px){.att-grid{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){#att-sheet .att-panel,#att-sheet .att-scrim{transition:none}}
+#att-sheet button:focus:not(:focus-visible){outline:none}#att-sheet button:focus-visible{outline:2px solid #37d6cf;outline-offset:2px}
+/* ---- Seamless sign-in ---- */
+#lock .em-form{display:grid;gap:10px;width:100%;max-width:340px;margin:6px auto 0}
+#lock .em-form input{width:100%;box-sizing:border-box;background:#0e1a2c;border:1px solid #2a3d5c;border-radius:14px;padding:14px 16px;color:#e9f4ff;font-size:16px;outline:none;text-align:center}
+#lock .em-form input:focus{border-color:#37d6cf;box-shadow:0 0 0 3px #37d6cf22}
+#lock .em-code{font-size:26px!important;letter-spacing:.45em;font-variant-numeric:tabular-nums;padding-left:calc(16px + .45em)!important}
+#lock .em-links{justify-content:space-between;gap:8px}
+#lock .em-alt{margin-top:10px}
+#lock .strong{border-color:#37d6cf!important;color:#c6fff7!important;box-shadow:0 0 0 3px #37d6cf22}
+#lock [data-v=email] p{max-width:340px;margin-left:auto;margin-right:auto}
+.nx-secrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.nx-secrow:last-of-type{border-bottom:0}.nx-secrow small{display:block;color:var(--sil,#8fa3bf);font-size:12.5px;margin-top:2px}
+.nx-secrow button{flex-shrink:0;padding:8px 12px;border-radius:12px;font-size:13px}
+.nx-emrow{display:flex;gap:8px;margin-top:8px}.nx-emrow input{flex:1;min-width:0;background:#0e1a2c;border:1px solid #2a3d5c;border-radius:12px;padding:10px 12px;color:#e9f4ff;font-size:15px}
+#lock .em-form[hidden],#lock [data-v] [hidden]{display:none!important}

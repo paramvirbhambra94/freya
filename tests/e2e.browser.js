@@ -42,6 +42,8 @@ async function softPasskeys(ctx) {
     const wrap = j => ({ id: j.id, rawId: u2b(j.rawId), type: j.type, authenticatorAttachment: 'platform', getClientExtensionResults: () => ({}),
       response: Object.fromEntries(Object.entries(j.response).map(([k, v]) => [k, Array.isArray(v) ? v : u2b(v)]).concat([['getTransports', () => j.response.transports || ['internal']]])) });
     window.__waCalls = [];
+    // a real iPhone with Face ID reports a user-verifying platform authenticator
+    try { if (!window.PublicKeyCredential) window.PublicKeyCredential = function () {}; PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => true; PublicKeyCredential.getClientCapabilities = async () => ({ passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true }); } catch (e) {}
     const cc = {}; try { Object.defineProperty(navigator, 'credentials', { configurable: true, get: () => cc }); } catch (e) {}
     cc.create = async ({ publicKey: p }) => { window.__waCalls.push({ kind: 'create', rp: p.rp && p.rp.id, uv: p.authenticatorSelection && p.authenticatorSelection.userVerification, rk: p.authenticatorSelection && p.authenticatorSelection.residentKey, att: p.authenticatorSelection && p.authenticatorSelection.authenticatorAttachment, hints: p.hints }); return wrap(await window.__wa('create', { challenge: b2u(p.challenge) })); };
     cc.get = async ({ publicKey: p }) => { window.__waCalls.push({ kind: 'get', rp: p.rpId }); return wrap(await window.__wa('get', { challenge: b2u(p.challenge) })); };

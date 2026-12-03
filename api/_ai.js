@@ -52,7 +52,7 @@ async function respond(parts, schema, { timeout = 30000, maxTokens, reason } = {
     if (p.text != null) return { type: 'input_text', text: String(p.text) };
     const d = p.inline_data || p.inlineData; if (!d) return null;
     const mime = d.mime_type || d.mimeType || 'image/jpeg';
-    return /^image\//.test(mime) ? { type: 'input_image', image_url: `data:${mime};base64,${d.data}` } : { type: 'input_file', filename: 'upload', file_data: `data:${mime};base64,${d.data}` };
+    return /^image\//.test(mime) ? { type: 'input_image', image_url: `data:${mime};base64,${d.data}` } : { type: 'input_file', filename: /pdf/.test(mime) ? 'upload.pdf' : 'upload', file_data: `data:${mime};base64,${d.data}` };
   }).filter(Boolean);
   const body = { model: M.text(), input: [{ role: 'user', content }], max_output_tokens: (maxTokens || MAX_OUT()) * (reason === 'high' ? 3 : 1), store: false, reasoning: { effort: reason || process.env.AI_REASONING || 'low' },
     ...(schema ? { text: { format: { type: 'json_schema', name: 'freya_output', schema: toJsonSchema(schema), strict: false } } } : {}) };
@@ -76,12 +76,17 @@ async function respond(parts, schema, { timeout = 30000, maxTokens, reason } = {
 // Realtime: short-lived client secret for one live voice session (same persona + tools as Gemini).
 // How she sounds on OpenAI voices (Realtime models follow delivery direction in the instructions).
 const VOICE_STYLE = `\n\nVOICE DELIVERY: warm, low and unhurried, with a soft, confident, slightly playful American warmth; smile in the voice; relaxed pacing with natural pauses; never breathy-performative, never robotic or salesy. Short spoken sentences. If interrupted, stop and listen.`;
-async function realtimeSecret({ instructions, tools }) {
+// Voice turn-taking (measured 3 Dec 2026, see voiceProbe): 'low' eagerness waited for long pauses, so people had to say
+// "OK" to get a reply. 'medium' answers once the sentence is semantically finished but still allows natural pauses;
+// near-field noise reduction filters coughs/breaths/room noise before VAD sees them.
+const VAD = () => ({ type: 'semantic_vad', eagerness: process.env.AI_VAD_EAGERNESS || 'medium', create_response: true, interrupt_response: true });
+const NOISE = () => (process.env.AI_NOISE || 'near_field') === 'off' ? null : { type: process.env.AI_NOISE || 'near_field' };
+async function realtimeSecret({ instructions, tools, vad, noise }) {
   const session = {
     type: 'realtime', model: M.realtime(), instructions: instructions + VOICE_STYLE,
     max_output_tokens: +process.env.AI_REALTIME_MAX_TOKENS || 1500,
     audio: {
-      input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: M.transcribe() }, turn_detection: { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: true } },
+      input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: M.transcribe() }, turn_detection: vad || VAD(), ...((noise === undefined ? NOISE() : noise) ? { noise_reduction: noise === undefined ? NOISE() : noise } : {}) },
       output: { format: { type: 'audio/pcm', rate: 24000 }, voice: M.voice() }
     },
     ...(tools && tools.length ? { tools: toTools(tools), tool_choice: 'auto' } : {})
@@ -145,4 +150,46 @@ async function health() {
   return out;
 }
 
-module.exports = { health, provider, respond, realtimeSecret, toJsonSchema, toTools, M };
+// Real end-of-turn latency, measured against the live Realtime API with the app's own session settings: a spoken
+// request (synthesised by the realtime model itself, no user data) is streamed in at real-time pace, then silence.
+// Reports ms from the end of speech to speech_stopped, response.created and first audio. Also a synthetic noise burst.
+function rtSession(secret, onOpen, onEvent, ms) {
+  return new Promise(done => {
+    const ws = new WebSocket('wss://api.openai.com/v1/realtime?model=' + encodeURIComponent(M.realtime()), ['realtime', 'openai-insecure-api-key.' + secret]);
+    let fin = false; const end = v => { if (fin) return; fin = true; clearTimeout(t); try { ws.close(); } catch (e) {} done(v); };
+    const t = setTimeout(() => end({ end: 'timeout' }), ms || 25000);
+    ws.onerror = () => end({ end: 'ws_error' });
+    ws.onmessage = ev => { let e; try { e = JSON.parse(ev.data); } catch (x) { return; } if (e.type === 'session.created') onOpen(ws); if (e.type === 'error') return end({ end: 'error', error: e.error && (e.error.code || e.error.message) }); onEvent(e, end); };
+  });
+}
+async function voiceProbe() {
+  if (!process.env.OPENAI_API_KEY || typeof WebSocket !== 'function') return { ok: false, error: 'no_openai' };
+  const out = { model: M.realtime(), runs: [] };
+  // 1. a spoken request (24 kHz PCM) from the realtime model
+  const s1 = (await realtimeSecret({ instructions: 'Read the user message aloud exactly, word for word, in a natural speaking voice. Say nothing else.', tools: [] })).token;
+  const chunks = [];
+  await rtSession(s1, ws => { ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Can you remind me to call my mum tomorrow at six?' }] } })); ws.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } })); },
+    (e, end) => { if (e.type === 'response.output_audio.delta' || e.type === 'response.audio.delta') chunks.push(Buffer.from(e.delta || '', 'base64')); if (e.type === 'response.done') end({}); });
+  const speech = Buffer.concat(chunks); out.speech_ms = Math.round(speech.length / 48);
+  if (!speech.length) return { ...out, ok: false, error: 'no_speech' };
+  const silence = Buffer.alloc(4800), noise = Buffer.alloc(14400); for (let i = 0; i < noise.length; i += 2) noise.writeInt16LE(Math.round((Math.random() * 2 - 1) * 9000), i);
+  const stream = (ws, buf, then) => { let i = 0; const tick = () => { if (ws.readyState !== 1) return; if (i < buf.length) { ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: buf.subarray(i, i + 4800).toString('base64') })); i += 4800; setTimeout(tick, 100); } else then(); }; tick(); };
+  const run = async (label, vad, nz, audio, expectReply) => {
+    const sec = (await realtimeSecret({ instructions: 'You are Freya, a warm assistant. Reply in one short sentence.', tools: [], vad, noise: nz })).token;
+    let tEnd = 0, silenceTimer; const r = { label };
+    const v = await rtSession(sec, ws => stream(ws, audio, () => { tEnd = Date.now(); let n = 0; silenceTimer = setInterval(() => { if (ws.readyState === 1 && n++ < 80) ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: silence.toString('base64') })); }, 100); }),
+      (e, end) => { const d = () => tEnd ? Date.now() - tEnd : -1;
+        if (e.type === 'input_audio_buffer.speech_started' && r.speech_started == null) r.speech_started = true;
+        if (e.type === 'input_audio_buffer.speech_stopped' && r.stopped_ms == null) r.stopped_ms = d();
+        if (e.type === 'response.created' && r.response_ms == null) r.response_ms = d();
+        if ((e.type === 'response.output_audio.delta' || e.type === 'response.audio.delta') && r.first_audio_ms == null) { r.first_audio_ms = d(); end({}); } }, expectReply ? 16000 : 5000 + audio.length / 48);
+    clearInterval(silenceTimer); r.end = v.end || 'ok'; if (v.error) r.error = v.error; r.speech_started = !!r.speech_started; return r;
+  };
+  for (const [label, vad, nz] of [['old: semantic_vad low, no noise reduction', { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: true }, null], ['new: ' + VAD().eagerness + ' + ' + ((NOISE() || {}).type || 'no') + ' noise reduction', VAD(), NOISE()]]) {
+    try { out.runs.push(await run(label, vad, nz, speech, true)); } catch (e) { out.runs.push({ label, error: String(e.message).slice(0, 80) }); }
+  }
+  try { const r = await run('noise burst (300 ms white noise), new settings', VAD(), NOISE(), noise, false); out.noise_new = { speech_started: r.speech_started, replied: r.first_audio_ms != null }; } catch (e) {}
+  try { const r = await run('noise burst, old settings', { type: 'semantic_vad', eagerness: 'low', create_response: true, interrupt_response: true }, null, noise, false); out.noise_old = { speech_started: r.speech_started, replied: r.first_audio_ms != null }; } catch (e) {}
+  out.ok = true; return out;
+}
+module.exports = { voiceProbe, VAD, NOISE, health, provider, respond, realtimeSecret, toJsonSchema, toTools, M };

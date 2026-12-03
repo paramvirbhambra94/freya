@@ -13,6 +13,8 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
   await ctx.addCookies([{ name: 'freya_s', value: await sign({ sub: 'owner', exp: Date.now() + 864e5 }), url: BASE }]);
   await ctx.addInitScript(() => {
     sessionStorage.setItem('fsplash', '1');
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__streams = [];
+    navigator.mediaDevices.getUserMedia = async c => { const st = await gum(c); window.__streams.push(st); return st; };
     const Real = window.WebSocket; window.__oa = { sent: [], protocols: null, url: null, sock: null };
     window.WebSocket = class {
       constructor(url, protocols) {
@@ -71,6 +73,28 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
   const out = after.find(m => m.item && m.item.type === 'function_call_output');
   ok(out && out.item.call_id === 'call_1' && typeof out.item.output === 'string' && out.item.output.length > 2, 'tool ran and its result went back as function_call_output', out && out.item.output.slice(0, 120));
   ok(after.some(m => m.type === 'response.create'), 'asks her to continue after the tool result');
+  await p.evaluate(() => { const s = window.__oa.sock; s.push({ type: 'response.created' }); s.push({ type: 'response.output_item.added', item: { id: 'item_2', type: 'message' } }); s.push({ type: 'response.output_audio.delta', delta: btoa(String.fromCharCode(...new Uint8Array(9600))) }); });
+  await p.waitForTimeout(300);
+  // latency telemetry: speech_stopped -> first audio delta was measured on the device
+  const vs = await p.evaluate(() => window.freyaVoiceStats());
+  ok(vs.some(x => x.kind === 'turn' && x.ms >= 0) && vs.some(x => x.kind === 'after_tool'), 'voice latency measured (turn + after tool)', JSON.stringify(vs));
+  // MIC MUTE: tracks really stop, nothing is sent, the session stays, text still works, unmute resumes
+  await p.evaluate(() => window.__oa.sock.push({ type: 'response.done', response: { status: 'completed' } }));
+  const live0 = await p.evaluate(() => window.__streams.flatMap(s => s.getAudioTracks()).filter(t => t.readyState === 'live').length);
+  ok(live0 >= 1, 'mic track live before mute', live0);
+  await p.click('#nx-mic'); await p.waitForTimeout(300);
+  const m1 = await p.evaluate(() => ({ live: window.__streams.flatMap(s => s.getAudioTracks()).filter(t => t.readyState === 'live').length, n: window.__oa.sent.filter(m => m.type === 'input_audio_buffer.append').length, open: window.__oa.sock.readyState, st: document.querySelector('#orb').dataset.state, pressed: document.querySelector('#nx-mic').getAttribute('aria-pressed'), label: (document.querySelector('#nx-vstate') || {}).textContent, clear: window.__oa.sent.some(m => m.type === 'input_audio_buffer.clear') }));
+  ok(m1.live === 0, 'mute stops every microphone track (capture really off)', JSON.stringify(m1));
+  ok(m1.clear, 'mute clears any half-heard audio on the server');
+  await p.waitForTimeout(1200);
+  const n2 = await p.evaluate(() => window.__oa.sent.filter(m => m.type === 'input_audio_buffer.append').length);
+  ok(n2 === m1.n, 'no audio is transmitted while muted', m1.n + ' -> ' + n2);
+  ok(m1.open === 1 && m1.st === 'muted' && m1.pressed === 'true' && /Muted/.test(m1.label || ''), 'session stays connected; orb + status say muted', JSON.stringify(m1));
+  await p.evaluate(() => window.freyaSendText('Muted but typing')); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__oa.sent.some(m => m.type === 'conversation.item.create' && m.item.role === 'user' && m.item.content[0].text === 'Muted but typing')), 'typing still reaches her while muted');
+  await p.click('#nx-mic'); await p.waitForTimeout(1500);
+  const m3 = await p.evaluate(() => ({ live: window.__streams.flatMap(s => s.getAudioTracks()).filter(t => t.readyState === 'live').length, n: window.__oa.sent.filter(m => m.type === 'input_audio_buffer.append').length, st: document.querySelector('#orb').dataset.state }));
+  ok(m3.live === 1 && m3.n > n2 && m3.st !== 'muted', 'unmute re-opens the mic in the same session and audio flows again', JSON.stringify(m3));
   // typed text goes in as a user message + response
   await p.evaluate(() => window.freyaSendText('What is on today?')); await p.waitForTimeout(400);
   const txt = await p.evaluate(() => window.__oa.sent.filter(m => m.type === 'conversation.item.create' && m.item.role === 'user').map(m => m.item.content[0].text));

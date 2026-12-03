@@ -4,6 +4,7 @@
   "description": "F.R.E.Y.A. personal companion",
   "dependencies": {
     "@simplewebauthn/server": "^14.1.0",
+    "nodemailer": "^7.0.13",
     "web-push": "^3.6.7"
   }
 }

@@ -31,17 +31,29 @@ const uuidOk = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // A valid invite (unused, unrevoked, unexpired) for this raw token, or null.
 async function findInvite(t) {
   if (!/^[\w-]{20,80}$/.test(String(t || ''))) return null;
-  const rows = await db(`invites?select=id,name,user_id,expires_at,used_at,revoked_at&token_hash=eq.${tokHash(t)}`);
+  const rows = await db(`invites?select=id,name,user_id,email,expires_at,used_at,revoked_at&token_hash=eq.${tokHash(t)}`);
   const i = rows[0];
   if (!i || i.used_at || i.revoked_at || new Date(i.expires_at) <= new Date()) return null;
   return i;
 }
 
 const HEALTH_AT = {};
+const EA = require('../_emailauth');
+const SELFTEST_PDF = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA4NiA+PgpzdHJlYW0KQlQgL0YxIDE4IFRmIDcyIDcyMCBUZCAoSW52b2ljZSBJTlYtMjA0OiB0b3RhbCBkdWUgR0JQIDQyLjUwIGJ5IDE1IEphbnVhcnkgMjAyNykgVGogRVQKZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzNzcgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo0NDcKJSVFT0YK';
 module.exports = withUser(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const action = req.query.action;
     // Public OpenAI self-test (booleans + model names only, no user data); once per 10 minutes, then cached answer only.
+    if (action === 'ai-health-voice') { // real voice latency probe, own throttle bucket (one per 10 minutes)
+      const D = require('../_db'); const key = 'ai_health_vx:' + Math.floor(Date.now() / 6e5);
+      const got = !configured() ? (HEALTH_AT[key] ? [] : (HEALTH_AT[key] = 1, [1])) : await D.runAs(D.ownerCtx(), () => D.db('notifications_sent?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: { key } })).catch(() => null);
+      if (!got || !got.length) return res.status(429).json({ throttled: true });
+      const r = await D.runAs(D.ownerCtx(), () => require('../_ai').voiceProbe());
+      // Document reading self-test on a synthetic one-line PDF (no user data): proves the PDF path end to end.
+      try { const t0 = Date.now(); const d = await D.runAs(D.ownerCtx(), () => require('../_seamless').docRead({ name: 'selftest.pdf', mime: 'application/pdf', data: SELFTEST_PDF })); r.doc = { ok: !!d.ok && /42\.50/.test(JSON.stringify(d)), ms: Date.now() - t0, error: d.error || null }; } catch (e) { r.doc = { ok: false, error: 'threw' }; }
+      D.runAs(D.ownerCtx(), () => D.setProfile('voice_probe_last', JSON.stringify({ at: new Date().toISOString(), ...r }))).catch(() => {});
+      return res.status(200).json(r);
+    }
     if (action === 'ai-health-futures') { // same throttle pattern, its own bucket: one real Futures-engine probe per 10 minutes
       const D = require('../_db');
       const key = 'ai_health_fx:' + Math.floor(Date.now() / 6e5);
@@ -61,7 +73,9 @@ module.exports = withUser(async (req, res) => {
   try {
     if (action === 'status') {
       const u = me();
-      return res.status(200).json({ enrolled: (await passkeyCount()) > 0, authed: authed(), user: u.uid ? { name: u.name, first: u.first || firstName(u.name), owner: isOwner(), role: u.role } : null });
+      let sec = {};
+      if (u.uid) { const [r] = await db(`app_users?select=email,email_verified_at&id=eq.${u.uid}`).catch(() => []); const k = await db(`passkeys?select=id&user_id=eq.${u.uid}`).catch(() => []); sec = { email: r && r.email_verified_at ? EA.mask(r.email) : null, passkeys: k.length }; }
+      return res.status(200).json({ enrolled: (await passkeyCount()) > 0, authed: authed(), email_ready: EA.ready(), user: u.uid ? { name: u.name, first: u.first || firstName(u.name), owner: isOwner(), role: u.role, ...sec } : null });
     }
     // Public: what an invite link is for (name + expiry only), so the landing screen can greet them.
     if (action === 'invite') {
@@ -176,7 +190,7 @@ module.exports = withUser(async (req, res) => {
         rpName: 'Neuro', rpID: RP_ID, userName: u.name, userDisplayName: u.name,
         userID: new TextEncoder().encode('neuro-' + u.uid), attestationType: 'none',
         excludeCredentials: existing.map(e => ({ id: e.id, transports: e.transports || undefined })),
-        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, preferredAuthenticatorType: 'localDevice' /* this phone's own passkey: platform + hints ['client-device'], never the cross-device QR */
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } /* added later from Settings: any provider (iCloud Keychain, Google, 1Password...) */
       });
       setCookie(res, 'freya_c', await sign({ ch: opts.challenge, kind: 'reg', rec: viaRecovery, uid: owner ? OWNER_ID : u.uid, exp: Date.now() + 5 * 60e3 }), 300);
       return res.status(200).json(opts);
@@ -233,6 +247,28 @@ module.exports = withUser(async (req, res) => {
       setCookie(res, 'freya_c', '', 0);
       await startSession(res, uid);
       return res.status(200).json({ ok: true });
+    }
+
+    // ---------- email one-time code: sign-up (with invite), sign-in / recovery, add email to a signed-in account ----------
+    if (action === 'email-start') {
+      try {
+        const invite = b.purpose === 'signup' ? await findInvite(b.t) : null;
+        const r = await EA.start({ email: b.email, purpose: b.purpose, invite, me: authed() ? me() : null, req });
+        setCookie(res, 'freya_e', await sign({ bind: r.bind, kind: 'email', exp: Date.now() + 15 * 60e3 }), 900);
+        return res.status(200).json({ ok: true, sent: true, purpose: r.purpose === 'signin' && b.purpose === 'signup' ? 'signin' : b.purpose });
+      } catch (e) { if (e.public) return res.status(e.status).json({ error: e.message }); throw e; }
+    }
+    if (action === 'email-verify') {
+      try {
+        const c = await unsign(cookies(req).freya_e);
+        if (!c || c.kind !== 'email') return res.status(400).json({ error: 'That code has expired. Ask for a new one.' });
+        const r = await EA.verify({ email: b.email, code: b.code, bind: c.bind, me: authed() ? me() : null,
+          inviteCheck: async id => { const rows = await db(`invites?select=id,name,user_id,email,expires_at,used_at,revoked_at&id=eq.${id}`); const i = rows[0]; return i && !i.used_at && !i.revoked_at && new Date(i.expires_at) > new Date() ? i : null; } });
+        setCookie(res, 'freya_e', '', 0);
+        if (r.session) { _userCache.delete(r.user_id); await startSession(res, r.user_id); }
+        const u = (await db(`app_users?select=name&id=eq.${r.user_id}`))[0] || {};
+        return res.status(200).json({ ok: true, purpose: r.purpose, created: !!r.created, name: u.name, first: firstName(u.name) });
+      } catch (e) { if (e.public) return res.status(e.status).json({ error: e.message }); throw e; }
     }
 
     if (action === 'logout') { setCookie(res, 'freya_s', '', 0); return res.status(200).json({ ok: true }); }

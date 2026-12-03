@@ -9,6 +9,7 @@ const SAL = require('./_salah');
 const AUTH = require('./_authority');
 const COMMIT = require('./_commit');
 const REVIEW = require('./_review');
+const SX = require('./_seamless');
 
 module.exports = withUser(async (req, res) => {
   if (!(await requireAuth(req, res))) return;
@@ -21,7 +22,8 @@ module.exports = withUser(async (req, res) => {
           trajectory: NEURO.trajectory, futures: NEURO.futuresList, trainer: NEURO.trainer, connect: NEURO.connectLast,
           finance: NEURO.finance, contacts: NEURO.contacts, sleep: NEURO.sleepList, salah_times: () => NEURO.salahTimes(q),
           actions: () => AUTH.list({ status: q.status }),
-          commitments: () => COMMIT.list(q), area: () => require('./_areas').brief(String(q.k || '')), reviews: () => REVIEW.list(), review: () => REVIEW.build({})
+          commitments: () => COMMIT.list(q), area: () => require('./_areas').brief(String(q.k || '')), reviews: () => REVIEW.list(), review: () => REVIEW.build({}),
+          task: () => SX.get(String(q.id || '')), tasks: () => SX.list({ kind: q.kind, active: q.active === '1' }), voice_stats: SX.voiceStats
         }[q.neuro];
         if (!G) return res.status(400).json({ error: 'Unknown view' });
         return res.status(200).json(await G());
@@ -37,6 +39,11 @@ module.exports = withUser(async (req, res) => {
     const b = await readBody(req);
     if (String(b.action || '').startsWith('sec_')) { const r = await SEC.handle(req, b); return res.status(r && r.ok === false && /not_ready/.test(r.error || '') ? 409 : 200).json(r); }
     switch (b.action) {
+      case 'sx_task_start': return res.status(200).json(await SX.start({ kind: b.kind, args: b.args, dedupe: b.dedupe, run: !!b.run }));
+      case 'sx_task_run': return res.status(200).json(await SX.runTask(String(b.id || '')).then(t => t && { id: t.id, status: t.status, progress: t.progress, result: t.status === 'done' ? t.result : null, error: t.error || null }));
+      case 'sx_task_cancel': return res.status(200).json(await SX.cancel(String(b.id || '')));
+      case 'sx_doc_read': return res.status(200).json(await SX.docRead(b));
+      case 'sx_voice_metric': return res.status(200).json(await SX.voiceMetric(b.samples));
       case 'neuro_goal': return res.status(200).json(await NEURO.goal(b));
       case 'neuro_islamic_mode': {
         if (typeof b.enabled !== 'boolean') return res.status(400).json({ error: 'Boolean required' });
