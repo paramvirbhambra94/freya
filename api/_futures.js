@@ -212,7 +212,7 @@ DECISION: ${question}
 HIS DATA (numbered facts):
 ${facts.map(f => `${f.id} [${SOURCES[f.source] || f.source}] ${f.text}`).join('\n') || '(none)'}
 NOT AVAILABLE: ${missing.join('; ') || 'nothing notable'}`;
-const BRIEF = '\nBRIEF MODE (the full run did not finish): keep it compact. Exactly 3 routes, 2 claims each, 4-6 scanned items, short narration lines.';
+const BRIEF = '\nCOMPACT MODE (speed matters: he is waiting): Exactly 3 routes, 2 claims each, 4-5 scanned items. Every text field is ONE short plain sentence (at most 20 words); narration lines at most 25 words; lists at most 3 items. Same honesty rules; no padding.';
 // Last resort when the engine is unreachable: three honest, qualitative routes built only from his own words. No numbers.
 function quickRead(question, answers, facts) {
   const heard = answers.map(a => a.a).filter(Boolean).slice(0, 3), own = facts.filter(f => f.source !== 'general').slice(0, 3).map(f => f.id);
