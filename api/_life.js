@@ -81,11 +81,33 @@ async function vapid() {
   return { wp, publicKey: k.publicKey };
 }
 // priority: critical | high | low
+const NUDGE_LEVELS = { fewer: 3, normal: 6, more: 10 };
+// Decides whether a non-critical heads-up may go out now; records the ones that do. Critical always passes.
+async function governor({ priority = 'high', tag = '' } = {}, now = Date.now()) {
+  if (priority === 'critical') return { ok: true, reason: 'critical' };
+  const p = await getProfile();
+  if (p.private_until && Date.parse(p.private_until) > now) return { ok: false, reason: 'private' };
+  const L = london(new Date(now)), timeBound = /^(prayer|brief)/.test(tag || '');
+  if ((L.min >= 22 * 60 + 30 || L.min < 7 * 60) && !timeBound) return { ok: false, reason: 'quiet_hours' };
+  let log = []; try { log = JSON.parse(p.nudge_log || '[]').filter(x => now - x.t < 864e5); } catch (e) {}
+  const limit = NUDGE_LEVELS[p.nudge_level] || NUDGE_LEVELS.normal;
+  if (!timeBound && log.filter(x => !/^(prayer|brief)/.test(x.tag || '')).length >= limit) return { ok: false, reason: 'daily_limit' };
+  const last = log[log.length - 1];
+  if (last && !timeBound && now - last.t < (priority === 'low' ? 90 : 20) * 6e4) return { ok: false, reason: 'cooldown' };
+  if (tag && log.some(x => x.tag === tag && now - x.t < 3 * 36e5)) return { ok: false, reason: 'duplicate_topic' };
+  log.push({ t: now, tag: String(tag || '').slice(0, 40), p: priority });
+  await setProfile('nudge_log', JSON.stringify(log.slice(-30)));
+  return { ok: true };
+}
+
 async function sendPush({ title, body, priority = 'high', url = '/', tag }) {
   // Salah mode (he is praying in front of the camera): hold every notification until he's done.
   try { const rows = await db("profile?select=value&key=eq.salah_mode_until"); if (rows[0] && rows[0].value && new Date(rows[0].value) > new Date()) return 0; } catch (e) {}
   // NEURO modes: Focus / Sleep / Standby (explicitly chosen by him) hold everything except critical alerts.
   try { const rows = await db("profile?select=value&key=eq.neuro_mode"); const p = { neuro_mode: rows[0] && rows[0].value }; if (require('./_neuro').holdsPush(p, priority)) return 0; } catch (e) {}
+  // Nudge governor: priorities, daily limit, cooldowns, per-topic dedupe, quiet hours and private mode.
+  const gate = await governor({ priority, tag }).catch(() => ({ ok: true }));
+  if (!gate.ok) return 0;
   const { wp } = await vapid();
   const subs = await db('push_subscriptions?select=endpoint,sub');
   let sent = 0;
@@ -100,4 +122,4 @@ async function sendPush({ title, body, priority = 'high', url = '/', tag }) {
   return sent;
 }
 
-module.exports = { getHabits, logHabit, addHabit, getPrivate, setPrivate, lifeState, vapid, sendPush, DONE, dayStr };
+module.exports = { governor, NUDGE_LEVELS, getHabits, logHabit, addHabit, getPrivate, setPrivate, lifeState, vapid, sendPush, DONE, dayStr };

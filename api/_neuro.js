@@ -28,7 +28,7 @@ function learning(p) { return { ...LEARN_DEFAULT, ...jp(p.neuro_learning, {}) };
 
 async function preferences() {
   const p = await getProfile();
-  return { islamicMode: islamicOn(p), configured: p.neuro_islamic_mode != null, learning: learning(p), mode: modeOf(p), guest: guestState(p) };
+  return { islamicMode: islamicOn(p), configured: p.neuro_islamic_mode != null, learning: learning(p), mode: modeOf(p), guest: guestState(p), nudgeLevel: ['fewer', 'normal', 'more'].includes(p.nudge_level) ? p.nudge_level : 'normal' };
 }
 
 async function setLearning(b) {

@@ -23,6 +23,9 @@ module.exports = withUser(async (req, res) => {
           finance: NEURO.finance, contacts: NEURO.contacts, sleep: NEURO.sleepList, salah_times: () => NEURO.salahTimes(q),
           actions: () => AUTH.list({ status: q.status }),
           commitments: () => COMMIT.list(q), area: () => require('./_areas').brief(String(q.k || '')), reviews: () => REVIEW.list(), review: () => REVIEW.build({}),
+          deen: () => require('./_deen').home(), deen_quran: () => q.surah ? require('./_deen').surah(q.surah) : require('./_deen').quranIndex(),
+          deen_duas: () => require('./_deen').duas(), deen_dhikr: () => require('./_deen').dhikr(), deen_support: () => require('./_deen').support(), deen_journey: () => require('./_deen').journey(40),
+          vault_records: () => vaultRecords(),
           las: () => require('./_las').list(), las_program: () => require('./_las').get(String(q.id || '')),
           life: async () => { // Unified Life: one Freya-led read across every area + one accountability list
             const [areas, cm, due, bank] = await Promise.all([require('./_areas').all().catch(() => ({})), COMMIT.list({}).catch(() => ({ open: [] })), require('./_las').due().catch(() => []), require('./_futures').bankView().catch(() => ({ active: [] }))]);
@@ -51,6 +54,10 @@ module.exports = withUser(async (req, res) => {
       case 'las_start': { const t = String(b.topic || '').slice(0, 200).trim(); if (t.length < 2) return res.status(400).json({ error: 'What would you like to learn?' });
         return res.status(200).json(await SX.start({ kind: 'las_build', args: { topic: t, goal: b.goal, level: b.level, minutes: b.minutes, style: b.style, mode: b.mode }, dedupe: 'las:' + t.toLowerCase() })); }
       case 'las_lesson': return res.status(200).json(await SX.start({ kind: 'las_lesson', args: { program_id: b.program_id, lesson_id: b.lesson_id }, dedupe: 'lesson:' + b.program_id + ':' + b.lesson_id }));
+      case 'nudge_level': { if (!['fewer', 'normal', 'more'].includes(b.level)) return res.status(400).json({ error: 'bad_level' }); await setProfile('nudge_level', b.level); return res.status(200).json({ ok: true, level: b.level }); }
+      case 'deen_log': return res.status(200).json(await require('./_deen').log(b));
+      case 'deen_style': return res.status(200).json(await require('./_deen').setStyle(b));
+      case 'deen_self_report': return res.status(200).json(await require('./_deen').selfReport(b));
       case 'las_quiz': return res.status(200).json(await require('./_las').submitQuiz(b));
       case 'las_note': return res.status(200).json(await require('./_las').note(b));
       case 'las_archive': return res.status(200).json(await require('./_las').archive(b));
@@ -114,3 +121,20 @@ module.exports = withUser(async (req, res) => {
     }
   } catch (e) { if (e.ownerOnly || e.status === 403) return res.status(403).json({ error: 'Not available on this account.' }); if (e.status === 400) return res.status(400).json({ error: e.message }); return res.status(502).json({ error: /section_not_ready/.test(e.message) ? 'This section is not ready yet.' : /no_gemini_key/.test(e.message) ? 'Freya\'s reasoning is not configured here.' : 'Life engine error' }); }
 });
+
+// Vault: one organised record of what actually happened across areas (learning, commitments kept, Deen journey).
+async function vaultRecords() {
+  const [att, progs, done, deen] = await Promise.all([
+    db('las_attempts?select=program_id,item,kind,next_review,created_at&order=id.desc&limit=12').catch(() => []),
+    db('las_programs?select=id,topic,syllabus&limit=50').catch(() => []),
+    db('neuro_commitments?select=what,done_at&status=eq.done&order=done_at.desc&limit=8').catch(() => []),
+    require('./_deen').guard().then(() => require('./_deen').journey(10)).catch(() => ({ items: [] }))
+  ]);
+  const title = (p, id) => { for (const m of ((p && p.syllabus && p.syllabus.modules) || [])) for (const l of m.lessons || []) if (l.id === id) return l.title; return id; };
+  const out = [];
+  att.forEach(a => { const p = progs.find(x => x.id === a.program_id); if (p) out.push({ area: 'Learning', at: a.created_at, text: `${a.kind === 'review' ? 'Reviewed' : 'Completed'} "${title(p, a.item)}" · ${p.topic}`, next: a.next_review }); });
+  done.forEach(c => out.push({ area: 'Commitments', at: c.done_at, text: 'Kept: ' + c.what }));
+  (deen.items || []).forEach(d => out.push({ area: 'Deen', at: d.day, text: d.text }));
+  out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { records: out.slice(0, 24) };
+}

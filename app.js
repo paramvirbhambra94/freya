@@ -308,6 +308,7 @@ async function handleTool(f) {
   try {
     // ---- NEURO tools ----
     const NX = window.freyaNeuro;
+    if (/^(deen_|salah_self)/.test(f.name)) return window.freyaDeen ? await freyaDeen.tool(f.name, a) : 'Deen is not available on this screen.';
     if (/^las_/.test(f.name)) return window.freyaLAS ? await freyaLAS.tool(f.name, a) : 'LAS is not available on this screen.';
     if (/^futures_/.test(f.name)) return window.freyaFutures ? await freyaFutures.tool(f.name, a) : 'Futures is not available on this screen.';
     if (f.name === 'run_futures') { const q = String(a.question || '').slice(0, 600); if (!window.freyaFutures) return 'Futures unavailable here.'; futuresHandoff = q; setTimeout(() => { if (futuresHandoff === q) doFuturesHandoff(); }, 6000); return 'Opening the Futures section now and switching to Futures mode, where you will continue as his strategist. Say nothing more now.'; }
@@ -657,7 +658,10 @@ window.freyaMic = {
   },
   toggle() { return this.set(!micMuted); }
 };
-function updMicBtn() { const b = $('nx-mic'); if (!b) return; b.classList.toggle('off', micMuted); b.setAttribute('aria-pressed', String(micMuted)); b.querySelector('span').textContent = micMuted ? 'Unmute' : 'Mute'; }
+// Pop-out Freya (Android floating panel): a compact mic toggle beside Speak, same freyaMic (genuinely stops capture).
+if (document.body.classList.contains('mini')) { const cmd = $('nx-command'); if (cmd && !$('mini-mic')) { const b = document.createElement('button'); b.id = 'mini-mic'; b.type = 'button'; b.setAttribute('aria-label', 'Mute microphone'); b.setAttribute('aria-pressed', 'false'); b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="x" d="M4 4l16 16"/></svg>'; b.onclick = () => window.freyaMic.toggle(); cmd.appendChild(b); } }
+function updMiniMic() { const b = $('mini-mic'); if (!b) return; b.classList.toggle('off', micMuted); b.setAttribute('aria-pressed', String(micMuted)); b.setAttribute('aria-label', micMuted ? 'Unmute microphone' : 'Mute microphone'); }
+function updMicBtn() { updMiniMic(); const b = $('nx-mic'); if (!b) return; b.classList.toggle('off', micMuted); b.setAttribute('aria-pressed', String(micMuted)); b.querySelector('span').textContent = micMuted ? 'Unmute' : 'Mute'; }
 async function start() {
   if (connecting) return; connecting = true;
   setState('connecting'); setStatus('Connecting…'); clearCaptions();
@@ -1147,18 +1151,18 @@ window.freyaSalahPanel = (() => {
     return PR.map((p, i) => {
       const h = hs.find(x => x.kind === 'prayer' && x.name.toLowerCase() === p) || {}, t = sc && sc.today && sc.today.prayers ? sc.today.prayers[p] : null;
       const st = h.today || '', done = DONE.includes(st);
-      let label = done ? (EV[h.evidence] || (st === 'jamaah' ? "Logged · jama'ah" : 'Logged')) + (st === 'qada' ? ' · qada' : '') : st === 'missed' ? 'Missed' : '';
-      if (!label) label = due && due.prayer === p ? 'Due now' : t && toM(t.adhan) > nowMin() ? 'Later' : 'Not logged';
+      let label = done ? (EV[h.evidence] || (st === 'jamaah' ? "Logged · jama'ah" : 'Logged')) + (st === 'qada' ? ' · qada' : '') : st === 'missed' ? 'You told Freya' : '';
+      if (!label) label = due && due.prayer === p ? 'Due now' : t && toM(t.adhan) > nowMin() ? 'Later' : 'No record';
       return { p, t, done, st, label, due: !!(due && due.prayer === p && !done) };
     });
   }
   function render() {
     if (!life || !life.schedule) return;
     btn.hidden = !(onboardingState && onboardingState.status === 'complete') || document.body.classList.contains('mini');
-    const r = rows(), n = r.filter(x => x.done).length;
-    btn.querySelector('b').textContent = n + '/5';
+    const r = rows();
+    btn.querySelector('b').textContent = ''; // no scores: the Deen screen shows honest records, not a tally
     btn.classList.toggle('due', r.some(x => x.due));
-    btn.setAttribute('aria-label', `Salah: ${n} of 5 logged today`);
+    btn.setAttribute('aria-label', r.some(x => x.due) ? 'Deen: a prayer is due now' : 'Open Deen');
     if (!view.hidden) fill();
   }
   function fill() {
@@ -1168,7 +1172,7 @@ window.freyaSalahPanel = (() => {
     $('sv-pray').textContent = due ? `Pray ${cap(due.p)} with Freya` : 'Pray with Freya';
   }
   function open() { view.hidden = false; fill(); loadLife(); }
-  btn.addEventListener('click', () => { if (!authed) return showLock(); open(); });
+  btn.addEventListener('click', () => { if (!authed) return showLock(); if (window.freyaDeen && window.freyaNeuro && freyaNeuro.prefs().islamicMode) return freyaNeuro.go('deen'); open(); });
   $('sv-close').addEventListener('click', () => { view.hidden = true; });
   view.addEventListener('click', e => { if (e.target === view) view.hidden = true; });
   $('sv-pray').addEventListener('click', () => { view.hidden = true; if (window.freyaEyes) freyaEyes.open({ salah: true }); });

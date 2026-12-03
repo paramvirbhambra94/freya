@@ -27,9 +27,17 @@ for (const [k, id] of Object.entries(U)) {
     ok(pr.islamicMode === false, 'OFF: API says off');
     const life = await p.evaluate(() => { document.querySelector('#n-nav [data-page=life]').click(); return new Promise(r => setTimeout(() => r(document.getElementById('nx-root').textContent), 800)); });
     ok(!/Deen|Salah/.test(life), 'OFF: Life shows no Deen/Salah', life.slice(0, 120));
+    const dp = await p.evaluate(() => { window.freyaNeuro.go('deen'); return new Promise(r => setTimeout(() => r({ page: window.freyaNeuro.page(), dn: !!document.getElementById('dn') }), 600)); });
+    ok(dp.page !== 'deen' && !dp.dn, 'OFF: the Deen screen cannot be opened', JSON.stringify(dp));
+    const st = await p.evaluate(() => fetch('/api/state?neuro=deen').then(r => r.status)); ok(st === 403, 'OFF: Deen API refuses (403)', st);
   } else {
     ok(seen !== null, 'Islamic Mode ON: Salah button shown', seen);
     ok(pr.islamicMode === true, 'ON: API says on');
+    await p.click('#sbtn'); await p.waitForTimeout(1500);
+    const d = await p.evaluate(() => ({ page: window.freyaNeuro.page(), rows: document.querySelectorAll('.dn-pr').length, labels: [...document.querySelectorAll('.dn-pr .dn-st')].map(e => e.textContent), jam: !!document.querySelector('.dn-t small') && /Jama/.test(document.querySelector('.dn-salah').textContent), badge: document.querySelector('#sbtn b').textContent }));
+    ok(d.page === 'deen' && d.rows === 5, 'ON: the home Salah button opens the full Deen screen with five prayers', JSON.stringify(d));
+    ok(d.jam && d.labels.every(l => !/missed/i.test(l)), "ON: start vs jama'ah shown; nothing labelled missed", d.labels.join('|'));
+    ok(d.badge === '', 'ON: no score on the Salah button', d.badge);
   }
   ok(!errs.length, k + ': no page errors', errs.join(' | '));
   await ctx.close();

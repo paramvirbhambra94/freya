@@ -47,6 +47,7 @@
   // ---------------- navigation ----------------
   const root = $('nx-root');
   function go(p) {
+    if ((p === 'islamic' || p === 'deen') && prefs.islamicMode) return setPage('deen');
     const spaces = { physical: 'physical', finance: 'finance', mind: 'mind', islamic: 'mind', connect: 'connect', work: 'work' };
     if (spaces[p]) { setPage('life'); return openSpace(spaces[p]); }
     if (p === 'learned') { setPage('vault'); setTimeout(() => { const e = $('nx-learned'); e && e.scrollIntoView({ block: 'start' }); }, 300); return; }
@@ -54,7 +55,7 @@
     setPage(p);
   }
   function setPage(p) {
-    if (!['home', 'chat', 'futures', 'las', 'life', 'vault', 'settings'].includes(p)) p = 'home';
+    if (!['home', 'chat', 'futures', 'las', 'life', 'vault', 'settings', 'deen'].includes(p) || (p === 'deen' && !prefs.islamicMode)) p = 'home';
     page = p; body.dataset.neuroPage = p; closeSheet(true);
     document.querySelectorAll('#n-nav button').forEach(b => b.dataset.page === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     $('textbar').hidden = p !== 'chat';
@@ -72,6 +73,7 @@
     if (page === 'chat') return renderChat();
     if (page === 'futures') return window.freyaFutures ? freyaFutures.render(root) : (root.innerHTML = '<p class="nx-empty">Futures is loading…</p>');
     if (page === 'las') return window.freyaLAS ? freyaLAS.render(root) : (root.innerHTML = '<p class="nx-empty">LAS is loading…</p>');
+    if (page === 'deen') return window.freyaDeen ? freyaDeen.render(root) : (root.innerHTML = '<p class="nx-empty">Deen is loading…</p>');
     if (page === 'life') return renderLife();
     if (page === 'vault') return renderVault();
     if (page === 'settings') return renderSettings();
@@ -106,8 +108,8 @@
   }
   function emergencySheet(contacts) {
     const list = (contacts || []).map(c => `<a class="nx-big" href="tel:${esc(String(c.phone || '').replace(/[^\d+]/g, ''))}">Call ${esc(c.name)}<small>${esc(c.relation || '')} · ${esc(c.phone || '')}</small></a>`).join('');
-    openSheet('Emergency', `<p class="nx-lead">You're not alone. Pick one.</p><a class="nx-big danger" href="tel:999">Call 999<small>Emergency services (UK)</small></a>${list || '<p class="nx-empty">No emergency contacts saved yet (set them in your plan).</p>'}<a class="nx-big" href="tel:111">NHS 111<small>Urgent medical advice</small></a><a class="nx-big" href="tel:116123">Samaritans 116 123<small>Free, 24/7, to talk</small></a>${prefs.islamicMode ? '<button class="nx-big" id="nx-em-deen">Emergency deen<small>Words of comfort and Freya by your side</small></button>' : ''}<button class="nx-big" id="nx-em-talk">Talk to Freya now</button><button class="link" id="nx-em-off">I'm OK · leave emergency mode</button>`, el => {
-      const d = el.querySelector('#nx-em-deen'); if (d) d.onclick = deenSheet;
+    openSheet('Emergency', `<p class="nx-lead">You're not alone. Pick one.</p><a class="nx-big danger" href="tel:999">Call 999<small>Emergency services (UK)</small></a>${list || '<p class="nx-empty">No emergency contacts saved yet (set them in your plan).</p>'}<a class="nx-big" href="tel:111">NHS 111<small>Urgent medical advice</small></a><a class="nx-big" href="tel:116123">Samaritans 116 123<small>Free, 24/7, to talk</small></a>${prefs.islamicMode ? '<button class="nx-big" id="nx-em-deen">Spiritual support<small>Verified words of comfort and Freya by your side</small></button>' : ''}<button class="nx-big" id="nx-em-talk">Talk to Freya now</button><button class="link" id="nx-em-off">I'm OK · leave emergency mode</button>`, el => {
+      const d = el.querySelector('#nx-em-deen'); if (d) d.onclick = () => { closeSheet(); deenSheet(); };
       el.querySelector('#nx-em-talk').onclick = () => { closeSheet(); window.freyaCue && freyaCue('He opened emergency mode and wants to talk. Be calm, warm and practical. Ask what is happening in one short line.'); };
       el.querySelector('#nx-em-off').onclick = async () => { try { const r = await act('neuro_mode', { mode: 'available' }); prefs.mode = { mode: r.mode, until: null }; renderModeBar(); closeSheet(); } catch (e) { say(e.message); } };
     });
@@ -331,30 +333,12 @@
   }
   const jib = () => `<div class="nx-planned"><strong>Jibreel</strong><p>Future fund concept. Planned only: no trading, investing or moving money is built or allowed.</p></div>`;
 
-  const WISDOM = [
-    ['For indeed, with hardship [will be] ease. Indeed, with hardship [will be] ease.', 'Qur\'an 94:5–6'],
-    ['Allah does not charge a soul except [with that within] its capacity.', 'Qur\'an 2:286'],
-    ['Unquestionably, by the remembrance of Allah hearts are assured.', 'Qur\'an 13:28'],
-    ['And whoever relies upon Allah – then He is sufficient for him.', 'Qur\'an 65:3'],
-    ['Say, "O My servants who have transgressed against themselves [by sinning], do not despair of the mercy of Allah."', 'Qur\'an 39:53'],
-    ['O you who have believed, seek help through patience and prayer. Indeed, Allah is with the patient.', 'Qur\'an 2:153'],
-    ['So do not weaken and do not grieve, and you will be superior if you are [true] believers.', 'Qur\'an 3:139'],
-    ['And when My servants ask you concerning Me – indeed I am near.', 'Qur\'an 2:186'],
-    ['Sufficient for us is Allah, and [He is] the best Disposer of affairs.', 'Qur\'an 3:173']
-  ];
-  const wisdomToday = () => WISDOM[Math.floor(Date.now() / 864e5) % WISDOM.length];
-  function deenSheet() {
-    openSheet('Emergency deen', `<p class="nx-lead">Breathe. Allah is near.</p>${WISDOM.slice(0, 6).map(w => `<blockquote>${esc(w[0])}<cite>${esc(w[1])}</cite></blockquote>`).join('')}<p class="nx-small">Translations: Sahih International.</p><button id="nx-deen-talk">Talk it through with Freya</button><button class="ghost" id="nx-deen-call">Call someone I trust</button>`, el => {
-      el.querySelector('#nx-deen-talk').onclick = () => { closeSheet(); window.freyaCue && freyaCue('He pressed the Emergency Deen button: he is struggling spiritually or emotionally right now. Be soft, calm and present. One short line first, then listen. Offer a relevant ayah or dua only if it helps, never lecture. If he may be in danger, guide him to his emergency contacts or 999.'); };
-      el.querySelector('#nx-deen-call').onclick = async () => { try { const c = await api('neuro=contacts'); emergencySheet(c.contacts); } catch (e) { emergencySheet([]); } };
-    });
-  }
+  // Spiritual Support (replaces Emergency Deen): opens the Deen screen's support view (verified ayat, Freya, people to call).
+  function deenSheet() { if (window.freyaDeen && prefs.islamicMode) { go('deen'); setTimeout(() => freyaDeen.open('support'), 30); } }
   async function spaceMind(el) {
-    const w = wisdomToday();
-    el.innerHTML = (prefs.islamicMode ? `<blockquote class="nx-wis">${esc(w[0])}<cite>${esc(w[1])}</cite></blockquote>
-      <div class="nx-row2 nx-keep"><button id="nx-salah">Salah tracker</button><button class="ghost danger" id="nx-deen">Emergency deen</button></div>
+    el.innerHTML = (prefs.islamicMode ? `<div class="nx-row2 nx-keep"><button id="nx-salah">Open Deen</button><button class="ghost" id="nx-deen">Spiritual support</button></div>
       <p class="nx-k">Prayer times where you are</p><div id="nx-times"><button class="ghost" id="nx-here">Use my location</button></div>
-      <p class="nx-small">Works anywhere in the world. Your tracker is evidence-only: Freya logs a prayer after seeing it, or from a masjid photo.</p>` : '') +
+      <p class="nx-small">Works anywhere in the world. Records are honest: verified by Freya (camera or masjid photo) or self-reported, and a prayer is never assumed missed.</p>` : '') +
       `<p class="nx-k">Check in</p><div class="nx-row2"><button class="ghost" id="nx-checkin">Check in now</button><button class="ghost" id="nx-sleep">${sleep.on ? 'Stop Sleep Focus' : 'Sleep Focus'}</button></div>
       <p class="nx-small">Sleep Focus listens only while it's on, with an indicator and Stop. It works out loud sounds and snore-like minutes on your phone${APPX ? ', with the screen off' : ''}, and keeps no audio.</p>
       <button class="link" id="nx-mindsec">Open ${prefs.islamicMode ? 'Mind & Deen' : 'Mind'} space</button>`;
@@ -567,10 +551,18 @@
 
   // ---------------- vault ----------------
   function renderVault() {
-    root.innerHTML = '<section class="nx-fplan nx-fplan-v" id="nx-fpv"><p class="nx-fp-k"><i aria-hidden="true"></i>Freya</p><p class="nx-fp-line nx-shimmer">Reviewing your week…</p></section>' + card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Documents and receipts</button>`;
+    root.innerHTML = '<section class="nx-fplan nx-fplan-v" id="nx-fpv"><p class="nx-fp-k"><i aria-hidden="true"></i>Freya</p><p class="nx-fp-line nx-shimmer">Reviewing your week…</p></section>' + card('nx-records', 'Records', '<small class="nx-cap">Learning · commitments kept'+(prefs.islamicMode ? ' · deen' : '')+'</small>') + card('nx-review', 'Your week with Freya', '<span class="nx-tag" id="nx-rvtag">Real numbers only</span>') + card('nx-traj', 'Your trajectory') + card('nx-learned', 'What Freya learned', '<span class="nx-tag">Edit · Delete</span>') + card('nx-ledger', 'Action ledger') + card('nx-fhist', 'Futures you weighed') + card('nx-sleepv', 'Sleep Focus') + `<button class="ghost nx-wide" id="nx-vaultsec">Documents and receipts</button>`;
     $('nx-vaultsec').onclick = () => openSec('vault');
-    fillPlan($('nx-fpv'), 'vault'); loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
+    fillPlan($('nx-fpv'), 'vault'); loadRecords(); loadReview(); loadTraj(); loadLearned(); loadLedger(); loadFHist(); loadSleep();
   }
+  async function loadRecords() {
+    const el = cb('nx-records'); if (!el) return;
+    try {
+      const d = await api('neuro=vault_records');
+      el.innerHTML = d.records.length ? `<ul class="nx-recs">${d.records.slice(0, 10).map(r => `<li><span class="nx-rt ${esc(r.area.toLowerCase())}">${esc(r.area)}</span><p>${esc(r.text)}</p><small>${esc(fmtWhen(r.at))}${r.next ? ' · review ' + esc(fmtWhen(r.next)) : ''}</small></li>`).join('')}</ul>` : '<p class="nx-empty">As you learn, keep commitments and grow, Freya files the record here.</p>';
+    } catch (e) { fail(el, e); }
+  }
+  const fmtWhen = v => { const d = new Date(String(v).length === 10 ? v + 'T12:00:00Z' : v); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' }); };
   async function loadTraj() {
     const el = cb('nx-traj'); if (!el) return;
     try {
@@ -648,6 +640,7 @@
     root.innerHTML = `<h1 class="nx-title">Settings</h1>
       <section class="nx-card nx-slcard"><div class="nx-card-h"><h2><span aria-hidden="true">☾ </span>Sleep Focus</h2></div><p class="nx-small">Freya listens to your night on this phone and notes snoring, coughs, talking, movement and quiet spells. No audio leaves your phone.</p><button class="nx-wide" id="nx-sl-set">${sleep.on ? 'Open Sleep Focus' : 'Start Sleep Focus'}</button></section>
       <section class="nx-card" id="n-sec"><div class="nx-card-h"><h2>Sign-in</h2></div><div id="n-sec-b"><p class="nx-small">Loading…</p></div></section>
+      <section class="nx-card"><div class="nx-card-h"><h2>Heads-ups</h2></div><div class="nx-seg" id="n-nudge" role="radiogroup" aria-label="Heads-ups per day">${[['fewer', 'Fewer', 3], ['normal', 'Normal', 6], ['more', 'More', 10]].map(x => `<button role="radio" data-nl="${x[0]}" aria-checked="${(prefs.nudgeLevel || 'normal') === x[0]}">${x[1]}<small>up to ${x[2]} a day</small></button>`).join('')}</div><p class="nx-small">Freya picks the most important first, never repeats a topic within hours, spaces them out, stays quiet from 22:30 to 07:00 and in Private, Focus, Sleep and Salah. Critical alerts always come through.</p></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Islamic Mode</h2></div>${tog(`id="n-islamic" ${prefs.islamicMode ? 'checked' : ''}`, 'Include deen', 'Salah, Mind &amp; Deen, wisdom and emergency deen')}<p class="nx-small" id="n-islamic-status">${prefs.configured ? 'Saved.' : 'On because you already use deen features.'}</p></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Learning you</h2><span class="nx-tag">Opt-in</span></div>
         ${tog(`data-l="conversations" ${L.conversations ? 'checked' : ''}`, 'Conversations', 'Your own words only')}
@@ -672,6 +665,7 @@
     // Shorter Settings: Sleep Focus and Islamic Mode stay open; the rest fold into tappable headers.
     root.querySelectorAll(':scope > .nx-card').forEach((c, i) => { if (i < 2) return; const h = c.querySelector('.nx-card-h'); if (!h) return; c.classList.add('nx-coll', 'nx-collapsed'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', 'false'); const t = () => { const open = c.classList.toggle('nx-collapsed') === false; h.setAttribute('aria-expanded', String(open)); }; h.onclick = e => { if (e.target.closest('input,button,a,select')) return; t(); }; h.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t(); } }; });
     secCard();
+    document.querySelectorAll('#n-nudge [data-nl]').forEach(b => b.onclick = async () => { try { await act('nudge_level', { level: b.dataset.nl }); prefs.nudgeLevel = b.dataset.nl; document.querySelectorAll('#n-nudge [data-nl]').forEach(x => x.setAttribute('aria-checked', String(x === b))); } catch (e) { say(e.message); } });
     $('n-islamic').onchange = async e => { const v = e.target.checked; e.target.disabled = true; try { await act('neuro_islamic_mode', { enabled: v }); prefs.islamicMode = v; prefs.configured = true; $('n-islamic-status').textContent = 'Saved.'; body.classList.toggle('no-deen', !v); body.classList.toggle('deen-on', v); } catch (x) { e.target.checked = !v; $('n-islamic-status').textContent = x.message; } finally { e.target.disabled = false; } };
     root.querySelectorAll('[data-l]').forEach(i => i.onchange = async () => { try { const r = await act('neuro_learning', { [i.dataset.l]: i.checked, checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); say('Saved'); } catch (e) { i.checked = !i.checked; say(e.message); } });
     $('nx-cit').onchange = async () => { try { const r = await act('neuro_learning', { checkin_time: $('nx-cit').value }); prefs.learning = r.learning; native('setLearning', JSON.stringify(r.learning || {})); } catch (e) { say(e.message); } };
@@ -880,7 +874,7 @@
   $('nx-sheet-back').onclick = () => closeSheet();
 
   // ---------------- screen awareness: Freya always knows what he is looking at ----------------
-  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', las: 'LAS (learning: courses, lessons, reviews)', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (your trajectory, what Freya learned, action ledger)', settings: 'Settings' };
+  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', las: 'LAS (learning: courses, lessons, reviews)', deen: 'Deen', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (your trajectory, what Freya learned, action ledger)', settings: 'Settings' };
   function visibleScreen() {
     const open = id => { const e = $(id); return e && !e.hidden ? e : null; };
     let e;
@@ -891,6 +885,7 @@
     if ((e = open('card'))) return { label: 'Card on screen', el: e };
     if (page === 'futures' && window.freyaFutures) return freyaFutures.screen();
     if (page === 'las' && window.freyaLAS) return freyaLAS.screen();
+    if (page === 'deen' && window.freyaDeen) return freyaDeen.screen();
     return { label: LABELS[page] || page, el: root };
   }
   window.freyaScreenCtx = () => {
