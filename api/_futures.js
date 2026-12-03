@@ -455,8 +455,11 @@ async function probe() {
   const T0 = Date.now(), g = await gather(); const facts0 = g.facts.length;
   const answers = [{ q: 'Where are you with this right now?', a: 'It is just an idea, nothing started yet' }, { q: 'How much can you put aside?', a: 'About 1,000 a month from December' }];
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: `${a.q} → ${a.a}` }));
-  const r = await engine('Plan to marry my partner abroad around August 2027 while working full time', g, answers, { budget: 54000 - (Date.now() - T0) }); // the same budget a real build gets
-  return { provider: require('./_ai').provider(), facts: facts0, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
+  // the same path a real background build takes: full model in one 60s run, then (if needed) the brief model in a fresh one
+  const Q = 'Plan to marry my partner abroad around August 2027 while working full time';
+  let r = await engine(Q, g, answers, { budget: 54000 - (Date.now() - T0), phase: 'full' }), phases = [{ phase: 'full', ok: !!r.v, ms: r.ms }];
+  if (!r.v) { const r2 = await engine(Q, g, answers, { budget: 52000, phase: 'brief' }); phases.push({ phase: 'brief', ok: !r2.quick, ms: r2.ms }); r = { ...r2, errs: r.errs.concat(r2.errs), ms: r.ms + r2.ms }; }
+  return { provider: require('./_ai').provider(), facts: facts0, phases, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
 }
 module.exports = { quickRead, probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen, archive, bankView, monitor, bankLine, MAX_ACTIVE, conflicts };
 require('./_seamless').register('futures', (args, progress, t) => analyse(args, progress, t));
