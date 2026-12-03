@@ -50,6 +50,7 @@ await ctx.route(u => /\/api\//.test(u.pathname), async r => {
     if (body.action === 'task_run') { const t = globalThis.__T[body.id]; t.status = 'running'; t.progress = { step: 'Reading what your own data says', pct: 8 }; await new Promise(x => setTimeout(x, 300));
       const mode = globalThis.__ANALYSE || 'full', q = t.body.question;
       if (mode === 'broken') { t.status = 'failed'; t.error = 'engine'; return J({ ok: true }); }
+      if (mode === 'slowfull' && !t.handed) { t.handed = true; t.status = 'queued'; t.error = 'full_model_timeout'; t.progress = { step: 'The full model needed longer; switching to the faster model', pct: 55 }; return J({ ok: true }); }
       t.result = mode === 'quick' ? { ...FX, question: q, qualitative: true, quick: true, simulated_futures: 0, key_variables: [], disclaimer: 'Quick read built from what you told me and your data: the full engine did not answer in time, so no chances or figures are shown.' } : mode === 'qual' ? { ...FX, question: q, qualitative: true, simulated_futures: 0, key_variables: [], disclaimer: 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' } : { ...FX, question: q };
       t.status = 'done'; t.progress = { step: 'done', pct: 100 }; return J({ ok: true }); }
     if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900));
@@ -207,6 +208,11 @@ await emit({ toolCall: { functionCalls: [{ id: 'l4', name: 'futures_build', args
 await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(400);
 await p.waitForTimeout(900); const l4 = await cueData() || {}; ok('loop: engine fallback still shows a presentation (quick read flagged)', l4.shown_on_screen && !!l4.QUICK_READ && !!l4.QUALITATIVE, Object.keys(l4));
 const an4 = posts.filter(x => x.action === 'analyse_start').pop(); ok('loop: every answer so far is sent (merged, no duplicates)', an4 && an4.answers.length === 2 && an4.answers.some(a => /Just an idea/.test(a.a)), an4 && an4.answers);
+globalThis.__ANALYSE = 'slowfull';
+const runs0 = posts.filter(x => x.action === 'task_run').length;
+await emit({ toolCall: { functionCalls: [{ id: 'sf1', name: 'futures_build', args: { question: 'Should I move to Leeds?', answers: [] } }] } });
+await p.waitForSelector('#fx-track', { timeout: 12000 }).catch(() => {});
+ok('handover: full-model timeout is picked up by a second run and the deck still appears', posts.filter(x => x.action === 'task_run').length - runs0 === 2 && await p.isVisible('#fx-track'), posts.filter(x => x.action === 'task_run').length - runs0);
 globalThis.__CLAR = '';
 globalThis.__ANALYSE = 'full';
 await p.click('#fx-vend'); await p.waitForTimeout(600); ok('voice: End closes voice bar', !(await p.isVisible('#fx-voice')));

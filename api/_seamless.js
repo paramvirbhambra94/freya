@@ -70,7 +70,7 @@ async function runTask(id) {
 // Cron: pick up queued work and runs that died mid-way (expired lease), for the current user context.
 async function sweep(limit = 2) {
   const now = new Date().toISOString();
-  const r = await db(`neuro_tasks?select=id&or=(status.eq.queued,and(status.eq.running,lease_until.lt.${now}))&attempts=lt.${MAX_ATTEMPTS}&order=created_at.asc&limit=${limit}`).catch(() => []);
+  const r = await db(`neuro_tasks?select=id&or=(status.eq.queued,and(status.eq.running,lease_until.lt.${now}))&attempts=lt.${MAX_ATTEMPTS}&kind=neq.futures&order=created_at.asc&limit=${limit}`).catch(() => []);
   const out = [];
   for (const x of r || []) { try { const t = await runTask(x.id); out.push(t && t.status); } catch (e) { out.push('err'); } }
   // stale tasks that used every attempt

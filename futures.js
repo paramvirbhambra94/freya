@@ -262,13 +262,15 @@
       if (!t || !t.id) throw new Error('start');
       S.task = t.id; sess('building', { task_id: t.id });
       if (t.status !== 'done') post('task_run', { id: t.id }).catch(() => {}); // runs server-side; we only watch
-      let last = '', r = null; const t0 = Date.now();
+      let last = '', r = null, runs = 1; const t0 = Date.now();
       while (Date.now() - t0 < 150000) {
         const v = t.status === 'done' || t.status === 'failed' || t.status === 'cancelled' ? t : await get('?view=task&id=' + encodeURIComponent(t.id)).catch(() => null);
         if (v) { t = v; const pg = v.progress || {};
           if (pg.step && pg.step !== last && pg.step !== 'queued') { last = pg.step; S.buildMsg = pg.step; S.pct = +pg.pct || 0; const m = $('fx-bmsg'); if (m) m.textContent = pg.step; const b = $('fx-bar'); if (b) b.style.width = S.pct + '%'; ctx(`Futures analysis progress (real): ${pg.step}${pg.pct ? ' (' + pg.pct + '%)' : ''}. Do not read this out unless he asks how it is going.`); }
           if (v.status === 'done') { r = v.result; break; }
           if (v.status === 'failed' || v.status === 'cancelled') break;
+          // the server handed over to the next phase (e.g. full model -> brief model): run it, bounded by the attempt limit
+          if (v.status === 'queued' && v.error && runs < 3) { runs++; post('task_run', { id: t.id }).catch(() => {}); }
           // the run call died (app backgrounded, network): pick it back up, bounded by the server's attempt limit
           if (v.status === 'running' && Date.now() - Date.parse(v.updated_at) > 80000) post('task_run', { id: t.id }).catch(() => {});
         }

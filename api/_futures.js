@@ -229,18 +229,23 @@ function quickRead(question, answers, facts) {
     missing: ['A fuller engine run with your numbers'], reality_check: '', narration: { scan: 'I looked at the main ways this could go, by pace.', narrowing: 'Three paces survived: steady, balanced and fast.', comparison: 'Steady is safest, fast is quickest, balanced sits between.', evidence: 'This is a quick read from what you told me, so it is qualitative.', levers: 'Your time and money each month matter most.', verdict: 'On what you have told me, the balanced plan is the strongest start.' } };
 }
 async function engine(question, g, answers, opt = {}) {
-  const t0 = Date.now(), errs = [], budget = opt.budget || 110000; // a 60s function must finish inside its budget
-  const run = (extra, o) => gen([{ text: analysisPrompt(question, g.facts, g.missing) + extra }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], temperature: 0.4, ...o })
+  const t0 = Date.now(), errs = [], budget = opt.budget || 110000, deadline = t0 + budget; // a 60s function must finish inside its budget
+  const run = (extra, o) => gen([{ text: analysisPrompt(question, g.facts, g.missing) + extra }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], temperature: 0.4, deadline, ...o })
     .then(raw => { const v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); if (!v.routes.length) throw new Error('no_routes'); return v; })
     .catch(e => { errs.push(String(e.message || e).slice(0, 120)); return null; });
-  let v = await run('', { timeout: Math.max(15000, Math.min(50000, budget - 13000)), reason: 'low', maxTokens: 16000 }), quick = false;
-  if (opt.progress && !v) await opt.progress({ step: 'Full model was slow: running the brief model', pct: 60 });
-  const left = budget - (Date.now() - t0);
-  if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(30000, left - 3000), reason: 'low', maxTokens: 8000 });
+  // phase 'full' (first task attempt): the full model gets the whole budget; if it cannot finish, the task is re-queued
+  // and phase 'brief' (next attempt, a fresh 60s function) runs the brief model; only then a quick read. Synchronous
+  // callers (no phase) try both inside one budget.
+  const phase = opt.phase || 'both';
+  let v = null, quick = false;
+  if (phase !== 'brief') v = await run('', { timeout: Math.max(15000, Math.min(52000, phase === 'full' ? budget - 2000 : budget - 13000)), reason: 'low', maxTokens: 16000 });
+  if (!v && phase === 'full') return { v: null, quick: false, errs, ms: Date.now() - t0 };
+  const left = deadline - Date.now();
+  if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(phase === 'brief' ? 50000 : 30000, left - 2000), reason: 'low', maxTokens: 8000 });
   if (!v) { quick = true; v = validate(quickRead(question, answers, g.facts), g.facts); }
   return { v, quick, errs, ms: Date.now() - t0 };
 }
-async function analyse(b, progress) {
+async function analyse(b, progress, task) {
   const T0 = Date.now(), step = async (s, pct) => progress ? progress({ step: s, pct }) : true;
   const question = clip(String(b.question || ''), 600).trim();
   if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
@@ -251,7 +256,13 @@ async function analyse(b, progress) {
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
   // The engine NEVER sends him back to questions (that was the loop): full analysis, then a brief one, then a quick read
   // built only from what he and his data said. Every path ends in a presentation.
-  const { v, quick, errs } = await engine(question, g, answers, { budget: 54000 - (Date.now() - T0), progress });
+  const phase = task ? ((task.attempts || 0) < 1 ? 'full' : 'brief') : 'both'; // task row as claimed: attempts before this run
+  const { v, quick, errs } = await engine(question, g, answers, { budget: 54000 - (Date.now() - T0), phase });
+  if (!v) { // full model ran out of time: hand over to the brief model in a fresh run (real, bounded retry)
+    if (errs.length) console.warn('futures engine (full):', errs.join(' | '));
+    await step('The full model needed longer; switching to the faster model', 55);
+    throw new Error('full_model_timeout');
+  }
   if (await step(`Simulating ${v.routes.length} routes`, 80) === false) return { ok: false, cancelled: true };
   if (errs.length) { console.warn('futures engine:', errs.join(' | ')); setProfile('futures_last_error', JSON.stringify({ at: new Date().toISOString(), errs, quick })).catch(() => {}); }
   // Enough of HIS evidence for numbers? Facts from his own data (not general knowledge) plus his answers.
@@ -448,4 +459,4 @@ async function probe() {
   return { provider: require('./_ai').provider(), facts: facts0, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
 }
 module.exports = { quickRead, probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen, archive, bankView, monitor, bankLine, MAX_ACTIVE, conflicts };
-require('./_seamless').register('futures', (args, progress) => analyse(args, progress));
+require('./_seamless').register('futures', (args, progress, t) => analyse(args, progress, t));
