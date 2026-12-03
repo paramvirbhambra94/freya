@@ -4,6 +4,7 @@ function makeMock() {
   const T = {}; let idn = 1; const gemini = [];
   const parseVal = v => v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : v;
   const cmp = (a, op, v) => {
+    if (op === 'like' || op === 'ilike') { const re = new RegExp('^' + String(v).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', op === 'ilike' ? 'i' : ''); return a != null && re.test(String(a)); }
     if (op === 'in') { const list = v.replace(/^\(|\)$/g, '').split(','); return list.includes(String(a)); }
     const x = parseVal(v), A = a instanceof Date ? a.toISOString() : a;
     const num = typeof A === 'number' && !isNaN(+x);
@@ -16,7 +17,8 @@ function makeMock() {
   };
   function filters(params) {
     const fs = [];
-    for (const [k, v] of params) { if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue; const m = v.match(/^(eq|neq|gt|lt|gte|lte|in)\.(.*)$/); if (m) fs.push(r => (k === 'user_id' && r[k] == null) || cmp(r[k], m[1], decodeURIComponent(m[2]))); /* seeded rows without user_id act like the column default (owner) */ }
+    for (const [k, v] of params) { if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue; if (k === 'or') { const parts = decodeURIComponent(v).replace(/^\(|\)$/g, '').match(/[^,(]+(\([^)]*\))?/g) || []; fs.push(r => parts.some(pt => { const mm = pt.match(/^([^.]+)\.(eq|neq|gt|lt|gte|lte|in|like|ilike)\.(.*)$/); return mm && cmp(r[mm[1]], mm[2], mm[3]); })); continue; }
+      const m = v.match(/^(eq|neq|gt|lt|gte|lte|in|like|ilike)\.(.*)$/); if (m) fs.push(r => (k === 'user_id' && r[k] == null) || cmp(r[k], m[1], decodeURIComponent(m[2]))); /* seeded rows without user_id act like the column default (owner) */ }
     return r => fs.every(f => f(r));
   }
   async function fetchMock(url, opts = {}) {

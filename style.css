@@ -1334,3 +1334,41 @@ body:not(.mini)[data-neuro-page=chat] #nx-root{padding-bottom:64px}
 .nx-secrow button{flex-shrink:0;padding:8px 12px;border-radius:12px;font-size:13px}
 .nx-emrow{display:flex;gap:8px;margin-top:8px}.nx-emrow input{flex:1;min-width:0;background:#0e1a2c;border:1px solid #2a3d5c;border-radius:12px;padding:10px 12px;color:#e9f4ff;font-size:15px}
 #lock .em-form[hidden],#lock [data-v] [hidden]{display:none!important}
+/* ---- Futures Bank (Stage B): three slots, progress rings, resume card, real build progress ---- */
+.fx-bank{display:grid;gap:12px;padding:0 4px;min-width:0}
+.fx-bank .fx-h{display:flex;align-items:baseline;justify-content:space-between}
+.fx-bank .fx-h h3{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#8fa3b8;font-weight:500}
+.fx-slots{font-size:11.5px;color:#7fe3dd;letter-spacing:.04em}
+.fx-bankl{list-style:none;display:grid;gap:10px;padding:0}
+.fx-slot{border-radius:20px;background:linear-gradient(160deg,#ffffff07,#ffffff02);border:1px solid #ffffff10;overflow:hidden}
+.fx-slot.on{border-color:#37D6CF33;background:linear-gradient(160deg,#37D6CF12,#9475F50a 70%,#ffffff03)}
+.fx-slot>button,.fx-slot:not(.on){display:grid;grid-template-columns:52px 1fr;gap:14px;align-items:center;width:100%;text-align:left;background:none;border:0;color:inherit;padding:14px 16px;min-height:76px}
+.fx-slot:not(.on){opacity:.62;border-style:dashed}
+.fx-ring{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--teal) calc(var(--p,0)*1%),#ffffff14 0);position:relative}
+.fx-ring:before{content:"";position:absolute;inset:4px;border-radius:50%;background:#0c1625}
+.fx-ring i{position:relative;font-style:normal;font-size:11.5px;font-weight:600;color:#cdf5f2}
+.fx-ring.empty{background:none;border:1.5px dashed #ffffff26}.fx-ring.empty:before{display:none}
+.fx-bt{display:grid;gap:3px;min-width:0}
+.fx-bt strong{font-weight:600;font-size:15px;line-height:1.3;color:var(--ice);overflow-wrap:anywhere}
+.fx-bt small{color:#8fa3b8;font-size:12.5px}
+.fx-bt em{font-style:normal;font-size:12px;border-radius:10px;padding:2px 8px;justify-self:start;margin-top:2px}
+.fx-bt em.warn{background:#ffc46b1a;color:#ffd79a}.fx-bt em.clash{background:#9475F522;color:#cbbcff}
+.fx-bdet{padding:0 16px 16px 82px;display:grid;gap:8px;font-size:13.5px;line-height:1.5;color:#c5d6e5}
+.fx-bdet ul{padding-left:16px;display:grid;gap:4px}
+.fx-bdet .fx-k2{margin-top:4px}
+.fx-steps{list-style:none;padding-left:0!important}
+.fx-steps li{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #ffffff0d;padding:7px 0}
+.fx-steps li small{color:#8fa3b8;white-space:nowrap}.fx-steps li.done{color:#9fe3c0}.fx-steps li.done small{color:var(--good)}.fx-steps li.missed small{color:var(--bad)}
+.fx-clash{background:#9475F514;border:1px solid #9475F533;border-radius:12px;padding:8px 10px}.fx-clash span{display:block;color:#a9b8c8;margin-top:2px}
+.fx-log{list-style:none;padding-left:0!important}.fx-log small{color:#7f91a4;margin-right:6px}
+.fx-brow{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.fx-brow .ghost{min-height:40px;border-radius:20px;padding:0 14px;background:transparent;border:1px solid #37D6CF40;color:#bdf3ef}
+.fx-resume{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;text-align:left;width:100%;background:linear-gradient(120deg,#37D6CF1c,#9475F514);border:1px solid #37D6CF44;color:var(--ice);border-radius:20px;padding:14px 16px}
+.fx-resume span{display:grid;gap:2px}.fx-resume small{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#7fe3dd}
+.fx-resume b{font-weight:600;font-size:15px}.fx-resume em{font-style:normal;color:#9fb2c6;font-size:12.5px}.fx-resume>i{font-style:normal;font-size:22px;color:#7fe3dd}
+.fx-pbar{height:4px;border-radius:4px;background:#ffffff12;overflow:hidden;margin:6px 0 2px}
+.fx-pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--vio));border-radius:4px;transition:width .6s ease}
+@media (prefers-reduced-motion:reduce){.fx-pbar i{transition:none}}
+.nx-kind{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#8fa3b8;margin-bottom:4px}
+.nx-kind.k-fact{color:var(--good)}.nx-kind.k-statement{color:#7fe3dd}.nx-kind.k-pattern{color:#cbbcff}
+.nx-k3{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#8fa3b8;margin:10px 0 4px}

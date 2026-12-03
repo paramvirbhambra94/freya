@@ -21,7 +21,7 @@
   async function post(action, b = {}) {
     const r = await fetch('/api/futures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...b }) }); const j = await r.json().catch(() => ({}));
     if (r.status === 401) throw Object.assign(new Error('Unlock NEURO first.'), { locked: true });
-    if (!r.ok || j.ok === false) throw new Error(j.error || 'That did not work.'); return j;
+    if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || j.say || 'That did not work.'), { data: j }); return j;
   }
 
   // ---------------- state ----------------
@@ -156,14 +156,55 @@
         ${kbd()}
       </section>
       ${due.length ? `<button class="fx-due" id="fx-due"><b>${due.length}</b><span>${due.length === 1 ? 'future is' : 'futures are'} due a check-in<small>${esc(due[0].question)}</small></span><i aria-hidden="true">›</i></button>` : ''}
-      <section class="fx-recent"><div class="fx-h"><h3>Your futures</h3>${items.length > 3 ? '<button class="link" id="fx-all">See all</button>' : ''}</div><div id="fx-recent">${L ? recentList(items.slice(0, 3)) : '<p class="nx-load">Loading…</p>'}</div></section>`;
+      ${resumeCard()}
+      <section class="fx-bank" aria-label="Your Futures Bank"><div class="fx-h"><h3>Your Futures</h3><span class="fx-slots">${S.bank ? `${S.bank.active.length} of ${S.bank.max} active` : ''}</span></div><div id="fx-bankl">${S.bank ? bankList(S.bank) : '<p class="nx-load">Loading…</p>'}</div></section>
+      <section class="fx-recent"><div class="fx-h"><h3>Explored</h3>${items.length > 3 ? '<button class="link" id="fx-all">See all</button>' : ''}</div><div id="fx-recent">${L ? recentList(items.slice(0, 3)) : '<p class="nx-load">Loading…</p>'}</div></section>`;
     $('fx-talk').onclick = () => startVoice('');
     el.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { const t = "Let's look at " + b.dataset.sg + '.'; if (voiceLive() && window.freyaSendText) freyaSendText(t); else startVoice("I'd like to explore " + b.dataset.sg); });
     bindKbd(el);
     if ($('fx-all')) $('fx-all').onclick = () => { S.stage = 'history'; show(); };
     if ($('fx-due')) $('fx-due').onclick = () => startVoice('', { checkin: true });
-    bindRecent(el);
+    bindRecent(el); bindBank(el);
     if (!S.opener) loadOpener();
+    if (!S.bank && !S.bankLoading) loadBank();
+    if (S.sess === undefined) { S.sess = null; get('?view=session').then(x => { S.sess = x.session; if (S.stage === 'home' && resumable()) show(); }).catch(() => {}); }
+  }
+  // Futures Bank: up to 3 active futures (a slot each), with real progress; exploring never takes a slot.
+  async function loadBank() { S.bankLoading = true; try { S.bank = await get('?view=bank'); } catch (e) { S.bank = null; } S.bankLoading = false; if (S.stage === 'home') show(); }
+  const resumable = () => { const x = S.sess; return x && x.question && ['presenting', 'building', 'ready', 'stalled', 'gathering'].includes(x.stage) && (x.stage !== 'gathering' || (x.answers || []).length) && !(S.res && S.res.id === x.future_id); };
+  function resumeCard() {
+    if (!resumable()) return ''; const x = S.sess;
+    const where = x.stage === 'presenting' ? `slide ${x.slide + 1} of ${Math.max(1, x.slides)}` : x.stage === 'building' ? 'analysis in progress' : `${(x.answers || []).length} answer${(x.answers || []).length === 1 ? '' : 's'} kept`;
+    return `<button class="fx-resume" id="fx-resume"><span><small>Pick up where you left off</small><b>${esc(x.question)}</b><em>${esc(where)}</em></span><i aria-hidden="true">›</i></button>`;
+  }
+  async function resume() {
+    const x = S.sess; if (!x) return;
+    if (x.stage === 'presenting' && x.future_id) { await openFuture(x.future_id); goSlide(x.slide || 0, false); if (voiceLive() && window.freyaCue) freyaCue(`He resumed the Futures presentation at slide ${x.slide}. Carry on from that slide; do not restart.`); return; }
+    S.q = x.question; mergeAnswers(x.answers || []); (x.asked || []).forEach(q => { if (!wasAsked(q)) S.asked.push(q); });
+    if (x.stage === 'building' && x.task_id) { const t = await get('?view=task&id=' + encodeURIComponent(x.task_id)).catch(() => null); if (t && !t.error && t.status !== 'cancelled') return build(x.question, [], { task: t }); }
+    build(x.question, []);
+  }
+  const pct = f => f.progress && f.progress.total ? Math.round(100 * f.progress.done / f.progress.total) : 0;
+  function bankList(B) {
+    const slots = B.active.map(f => `<li class="fx-slot on"><button data-bk="${esc(f.id)}" aria-expanded="false"><span class="fx-ring" style="--p:${pct(f)}" aria-label="${pct(f)}% of steps done"><i>${pct(f)}%</i></span><span class="fx-bt"><strong>${esc(f.objective)}</strong><small>${esc(f.pathway || '')}${f.next_checkin ? ' · review ' + ukDate(f.next_checkin) : ''}</small>${f.attention ? `<em class="warn">${esc(f.attention)}</em>` : ''}${(f.conflicts || []).length ? `<em class="clash">Possible clash with “${esc(f.conflicts[0].with)}”</em>` : ''}</span></button>
+      <div class="fx-bdet" hidden>${f.reasoning ? `<p>${esc(f.reasoning)}</p>` : ''}
+        ${(f.commitments || []).length ? `<p class="fx-k2">Steps</p><ul class="fx-steps">${f.commitments.map(c => `<li class="${esc(c.status)}">${esc(c.what)}<small>${c.status === 'done' ? 'Done' : c.status === 'missed' ? 'Missed' : c.status === 'dropped' ? 'Dropped' : c.due_at ? 'Due ' + ukDate(c.due_at) : 'Open'}</small></li>`).join('')}</ul>` : ''}
+        ${(f.assumptions || []).length ? `<p class="fx-k2">Assumptions</p><ul>${f.assumptions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${(f.risks || []).length ? `<p class="fx-k2">Risks</p><ul>${f.risks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${(f.conflicts || []).map(c => `<p class="fx-clash"><b>Clash with “${esc(c.with)}”:</b> ${esc(c.issue)}${c.suggestion ? ' <span>' + esc(c.suggestion) + '</span>' : ''}</p>`).join('')}
+        ${(f.changes || []).length ? `<p class="fx-k2">History</p><ul class="fx-log">${f.changes.slice(-4).reverse().map(c => `<li><small>${ukDate(c.at)}</small> ${esc(c.what)}</li>`).join('')}</ul>` : ''}
+        <div class="fx-brow"><button class="ghost sm" data-bko="${esc(f.id)}">Open analysis</button><button class="ghost sm" data-bka="${esc(f.id)}" data-out="achieved">Completed</button><button class="ghost sm" data-bka="${esc(f.id)}" data-out="archived">Move to Vault</button></div></div></li>`);
+    for (let i = B.active.length; i < B.max; i++) slots.push(`<li class="fx-slot"><span class="fx-ring empty" aria-hidden="true"></span><span class="fx-bt"><strong>Free slot</strong><small>Explore a decision with Freya, then add the route you choose.</small></span></li>`);
+    return `<ul class="fx-bankl">${slots.join('')}</ul>${B.vault.length ? `<p class="fx-small">${B.vault.length} earlier ${B.vault.length === 1 ? 'future is' : 'futures are'} kept in your Vault.</p>` : ''}`;
+  }
+  function bindBank(el) {
+    if ($('fx-resume')) $('fx-resume').onclick = resume;
+    el.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { const d = b.nextElementSibling; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); });
+    el.querySelectorAll('[data-bko]').forEach(b => b.onclick = () => openFuture(b.dataset.bko));
+    el.querySelectorAll('[data-bka]').forEach(b => b.onclick = async () => {
+      const out = b.dataset.out; if (!confirm(out === 'achieved' ? 'Mark this future as completed and move it to your Vault?' : 'Move this future to your Vault? It is kept there and frees a slot.')) return;
+      b.disabled = true; try { await post('archive', { id: b.dataset.bka, outcome: out }); say(out === 'achieved' ? 'Completed · kept in your Vault' : 'Moved to your Vault'); S.bank = null; loadBank(); } catch (e) { say(e.message); b.disabled = false; }
+    });
   }
   async function loadOpener() {
     try { S.opener = await get('?view=opener'); } catch (e) { S.opener = { line: 'What decision is on your mind? Tell me and I will look across the futures with you.' }; }
@@ -202,26 +243,43 @@
     bindKbd(el);
   }
   function buildingView(el) {
-    el.innerHTML = `<section class="fx-panel fx-building" role="status"><div class="fx-scan" aria-hidden="true"><i></i><i></i><i></i></div><p class="fx-k">Looking across the futures</p><h2>${esc(S.q)}</h2><p id="fx-bmsg">${esc(S.buildMsg || 'Scanning the possible routes…')}</p></section>`;
+    el.innerHTML = `<section class="fx-panel fx-building" role="status"><div class="fx-scan" aria-hidden="true"><i></i><i></i><i></i></div><p class="fx-k">Looking across the futures</p><h2>${esc(S.q)}</h2><p id="fx-bmsg">${esc(S.buildMsg || 'Starting the analysis…')}</p><div class="fx-pbar" aria-hidden="true"><i id="fx-bar" style="width:${S.pct || 0}%"></i></div><p class="fx-small">Real progress from the engine. You can keep talking to Freya meanwhile.</p></section>`;
     const cv = $('fx-canvas'); if (cv) fracture(cv, 'scan');
   }
-  async function build(q, answers) {
+  // Server session (persistent): what was asked/answered, the build task and the slide. Best effort, never blocks.
+  const sess = (op, b = {}) => post('session', { op, question: S.q, ...b }).then(x => { S.sess = x.session; return x; }).catch(() => null);
+  let slideT = 0; const saveSlide = i => { clearTimeout(slideT); slideT = setTimeout(() => sess('slide', { index: i }), 700); };
+  // Live Engagement: the analysis runs as a background task on the server. Progress shown is the task's own (real)
+  // progress; Freya gets it as silent context, so she can keep him company without inventing anything.
+  async function build(q, answers, opts = {}) {
     if (S.busy) return null; S.busy = true;
     newDecision(q); mergeAnswers(answers); S.stage = 'building';
-    S.buildMsg = 'Scanning the possible routes, then simulating the strongest…'; show();
-    const msgs = ['Weighing each route against your own data…', 'Running the simulations…', 'Separating facts from assumptions…', 'Narrowing to the strongest route…'];
-    let mi = 0; const mt = setInterval(() => { const m = $('fx-bmsg'); if (m) m.textContent = msgs[mi++ % msgs.length]; }, 3500);
+    S.buildMsg = 'Starting the analysis…'; S.pct = 0; show();
     try {
-      // The server always returns a presentation (full, brief or a quick read), so a failure here is the network:
-      // retry once, and never turn it into more questions.
-      let r = null;
-      for (let i = 0; i < 2 && !r; i++) { try { r = await post('analyse', { question: q, answers: S.answers }); } catch (e) { if (e.locked) throw e; } }
-      if (!r || !r.routes) { S.fails++; S.stage = 'clarify'; S.clar = S.clar || { framing: q, questions: [], known: [] }; S.clar.questions = []; S.clar.stalled = true; show();
-        return { ok: false, unreachable: true }; }
+      sess('answer', { answers: S.answers });
+      let t = opts.task || null;
+      for (let i = 0; i < 2 && !t; i++) { try { t = await post('analyse_start', { question: q, answers: S.answers }); } catch (e) { if (e.locked) throw e; } }
+      if (!t || !t.id) throw new Error('start');
+      S.task = t.id; sess('building', { task_id: t.id });
+      if (t.status !== 'done') post('task_run', { id: t.id }).catch(() => {}); // runs server-side; we only watch
+      let last = '', r = null; const t0 = Date.now();
+      while (Date.now() - t0 < 150000) {
+        const v = t.status === 'done' || t.status === 'failed' || t.status === 'cancelled' ? t : await get('?view=task&id=' + encodeURIComponent(t.id)).catch(() => null);
+        if (v) { t = v; const pg = v.progress || {};
+          if (pg.step && pg.step !== last && pg.step !== 'queued') { last = pg.step; S.buildMsg = pg.step; S.pct = +pg.pct || 0; const m = $('fx-bmsg'); if (m) m.textContent = pg.step; const b = $('fx-bar'); if (b) b.style.width = S.pct + '%'; ctx(`Futures analysis progress (real): ${pg.step}${pg.pct ? ' (' + pg.pct + '%)' : ''}. Do not read this out unless he asks how it is going.`); }
+          if (v.status === 'done') { r = v.result; break; }
+          if (v.status === 'failed' || v.status === 'cancelled') break;
+          // the run call died (app backgrounded, network): pick it back up, bounded by the server's attempt limit
+          if (v.status === 'running' && Date.now() - Date.parse(v.updated_at) > 80000) post('task_run', { id: t.id }).catch(() => {});
+        }
+        await new Promise(res => setTimeout(res, Date.now() - t0 < 4000 ? 700 : 2000));
+      }
+      if (!r || !r.routes) { const f = await sess('failed'); S.fails++; S.stage = 'clarify'; S.clar = S.clar || { framing: q, questions: [], known: [] }; S.clar.questions = []; S.clar.stalled = true; show();
+        return { ok: false, unreachable: true, retry: f ? f.retry : S.fails < 2 }; }
       S.fails = 0; load(r); addRuns(r.simulated_futures || 0); S.list = null; loadList();
       return r;
     } catch (e) { S.stage = S.clar ? 'clarify' : 'home'; show(); return { ok: false, unreachable: true, locked: !!e.locked }; }
-    finally { clearInterval(mt); S.busy = false; const cv = $('fx-canvas'); if (cv) fracture(cv); }
+    finally { S.busy = false; S.task = null; const cv = $('fx-canvas'); if (cv) fracture(cv); }
   }
   // "I've got enough, show me": the visible way through. In a call Freya presents (with everything he told her);
   // otherwise build straight away from what is known.
@@ -235,6 +293,7 @@
     S.res = r; S.levers = FM.normLevers(r.levers || (r.sim && r.sim.levers), r.defaults);
     S.sim = FM.simulate(r.routes, S.levers, { runs: (r.sim && r.sim.runs_per_route) || 2000, defaults: r.defaults, seed: FM.hash(r.question) });
     S.prevSim = null; S.slide = 0; S.slides = slidesFor(r); S.stage = 'deck'; show();
+    if (r.id && !r.saved) sess('presenting', { future_id: r.id, slides: S.slides.length });
   }
   function slidesFor(r) {
     const n = r.narration || {}, out = [];
@@ -286,7 +345,7 @@
   }
   function goSlide(i, byUser, instant) {
     i = Math.max(0, Math.min(S.slides.length - 1, i)); const tr = $('fx-track'); if (!tr) return;
-    const changed = i !== S.slide, dir = i < S.slide ? 'back' : 'fwd'; S.slide = i;
+    const changed = i !== S.slide, dir = i < S.slide ? 'back' : 'fwd'; S.slide = i; if (changed && S.res && !S.res.saved) saveSlide(i);
     tr.dataset.dir = dir; mark();
     // keep the progress bar in view: bring the deck to the top if he had scrolled down a long slide
     const m = tr.closest('main'), pg = document.querySelector('.fx-prog');
@@ -423,10 +482,12 @@
   }
   async function saveFuture(route) {
     const r = S.res; if (!r.id) throw new Error('This future was not stored, so it can’t be tracked.');
-    const x = await post('save', { id: r.id, chosen: route || (r.verdict || {}).route, levers: S.levers });
+    let x; try { x = await post('save', { id: r.id, chosen: route || (r.verdict || {}).route, levers: S.levers }); }
+    catch (e) { if (e.data && e.data.bank_full) { S.bankFull = e.data; return e.data; } throw e; }
+    sess('done'); S.bank = null;
     Object.assign(r, { saved: true, chosen: x.chosen, next_checkin: x.next_checkin, prediction: x.prediction, status: 'tracking', commitments: x.commitments || [] });
     const s = $('fx-save'); if (s) { s.innerHTML = saveBlock(); bindVerdict(s.parentElement); }
-    say('Saved · Freya will track it'); S.list = null; loadList();
+    say('Added to your Futures Bank'); S.list = null; loadList();
     return x;
   }
   // Check-ins are a conversation too: Freya asks how it's going and records it (futures_checkin).
@@ -505,17 +566,27 @@
     try {
       if (name === 'futures_prepare') {
         newDecision(String(a.question || S.q || '')); S.stage = 'building'; S.buildMsg = 'Reading what your data already says…'; show();
-        const c = await post('clarify', { question: S.q }); c.questions = freshQs(c.questions); S.clar = c; S.stage = 'clarify'; show();
-        c.questions.forEach(x => S.asked.push(x.q));
+        const b0 = await sess('begin');
+        if (b0 && b0.session) { (b0.session.answers || []).forEach(x => mergeAnswers([x])); (b0.session.asked || []).forEach(q => { if (!wasAsked(q)) S.asked.push(q); }); }
+        const c = await post('clarify', { question: S.q }); c.questions = freshQs(c.questions);
+        const g = await sess('ask', { questions: c.questions }); if (g && Array.isArray(g.questions)) c.questions = g.questions; // the server is the source of truth
+        S.clar = c; S.stage = 'clarify'; show();
+        c.questions.forEach(x => { if (!wasAsked(x.q)) S.asked.push(x.q); });
+        if (b0 && b0.resumed && b0.session && b0.session.stage === 'presenting' && b0.session.future_id) { await openFuture(b0.session.future_id); goSlide(b0.session.slide || 0, false); return JSON.stringify({ resumed: true, note: `This decision was already analysed; it is back on screen at slide ${b0.session.slide || 0}. Carry on presenting from there.` }); }
         return JSON.stringify({ framing: c.framing, questions: c.questions, already_known: c.known, already_answered: S.answers.map(x => x.q + ' → ' + x.a), missing_data: c.missing, facts_available: c.facts,
           rule: c.questions.length ? `Ask only these (${c.questions.length}), one at a time, never anything already answered. Then say "I've got enough, let me show you" and call futures_build with every answer.` : `You have enough. Say "I've got enough, let me show you" and call futures_build now. Ask nothing more.` });
       }
       if (name === 'futures_build') {
-        const r = await build(String(a.question || S.q), Array.isArray(a.answers) ? a.answers : []);
-        if (!r) return 'Already building; wait for it and keep him company with one short, relevant fun fact. Do not ask questions.';
-        if (r.unreachable) return JSON.stringify({ shown_on_screen: false, note: r.locked ? 'The app is locked; ask him to unlock it, then call futures_build again.' : S.fails >= 2 ? 'The engine is unavailable right now. Tell him plainly in one line, say his answers are kept, and that the "Try again" button on screen will build it. Ask NO questions.' : 'The engine did not answer. Do NOT ask any questions. Say in one line that it is taking a little longer, then call futures_build again straight away.' });
-        if (r.qualitative) return JSON.stringify({ shown_on_screen: true, ...(r.quick ? { QUICK_READ: 'The full engine did not finish, so this is a quick read from what they told you. Say so in one line, present it, and offer to run the full version later.' } : {}), QUALITATIVE: 'Not enough of their own data for reliable numbers: say this early, and never state a percentage, chance or figure.', slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), routes: r.routes.map(x => ({ name: x.name, risk: lvl(x.risk), upside: lvl(x.reward), time: x.time_label, likely: x.likely, best: x.upside, worst: x.downside })), recommended: r.verdict, missing: r.missing }).slice(0, 7000);
-        return JSON.stringify({ shown_on_screen: true, slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), metric: r.metric, reality_check: r.reality_check || '', key_variables: (r.key_variables || []).map(k => k.label + ': ' + k.p_low + '% to ' + k.p_high + '% of runs work'), routes: r.routes.map(x => { const sm = simOf(x.name) || {}; return { name: x.name, risk: x.risk, reward: x.reward, time: x.time_label, demands: x.demands, chance_pct: sm.p_success, likely: Math.round(sm.p50), bad_case: Math.round(sm.p10), good_case: Math.round(sm.p90), facts: x.claims.filter(c => c.kind === 'fact').length, assumptions: x.claims.filter(c => c.kind === 'assumption').length }; }), verdict: r.verdict, simulation_ranks_first: S.sim.winner, routes_scanned: r.scanned_count, futures_simulated: r.simulated_futures, missing_data: r.missing, sources_used: r.sources_used }).slice(0, 9000);
+        if (S.busy) return 'Already building in the background. Keep him company (see the earlier rule); do not start another and ask nothing.';
+        const p = build(String(a.question || S.q), Array.isArray(a.answers) ? a.answers : []);
+        p.then(async r => { if (!voiceLive() || !window.freyaCue) return;
+          for (let i = 0; i < 40 && document.getElementById('orb') && document.getElementById('orb').dataset.state === 'speaking'; i++) await new Promise(x => setTimeout(x, 500)); // let her finish her sentence
+          if (!r) return;
+          if (r.unreachable) return freyaCue(r.locked ? 'The app locked during the analysis; ask him to unlock it.' : r.retry ? 'The analysis did not finish. Say in one line it is taking longer and call futures_build again now. Ask nothing.' : 'The engine is unavailable right now. Tell him plainly in one line; his answers are kept and the "Try again" button will build it. Ask NO questions.');
+          freyaCue('The analysis is ready and on screen now. Present it from slide 0 (say "Here is what I found"). After the verdict slide, ask whether he agrees with your recommendation; only call futures_save once he clearly says yes. DATA: ' + brief(r));
+        });
+        return JSON.stringify({ started: true, background: true, shown_on_screen: 'progress only',
+          rule: 'The analysis is running in the background (about 30 to 60 seconds) and you will get a cue the moment it is ready. Meanwhile: say one short line that you are building it, then keep him company naturally: one relevant, true insight about this kind of decision or an easy question about how he feels about it. Never invent progress or results, never ask a gathering question, never call futures_build again. If he goes quiet, stay quiet.' });
       }
       if (name === 'futures_slide') {
         if (S.stage !== 'deck') return 'No presentation on screen yet; call futures_build first.';
@@ -532,13 +603,23 @@
       if (name === 'futures_save') {
         if (!S.res) return 'Nothing to save yet.';
         const route = a.route && S.res.routes.some(x => x.name === a.route) ? a.route : (S.res.verdict || {}).route;
-        const x = await saveFuture(route); const vi = S.slides.findIndex(s => s.k === 'verdict'); if (vi >= 0) goSlide(vi, false);
-        return JSON.stringify({ saved: true, route: x.chosen, next_checkin: x.next_checkin, prediction: S.res.qualitative ? null : x.prediction, steps_created_with_reminders: x.commitments || [], monitoring: 'Weekly check-in, nudges on each step, and Freya flags it if the plan slips.' });
+        const x = await saveFuture(route);
+        if (x.bank_full) return JSON.stringify({ saved: false, bank_full: true, active: x.active, say_this: x.say, rule: 'Not saved. Read say_this, then if he picks one, call futures_bank with action archive and that id, then call futures_save again.' });
+        const vi = S.slides.findIndex(s => s.k === 'verdict'); if (vi >= 0) goSlide(vi, false);
+        return JSON.stringify({ saved: true, already: !!x.already, say_this: x.say, slots_used: x.slots_used, conflicts_with_other_futures: x.conflicts || [], route: x.chosen, next_checkin: x.next_checkin, prediction: S.res.qualitative ? null : x.prediction, steps_created_with_reminders: x.commitments || [], monitoring: 'Weekly check-in, nudges on each step, and Freya flags it if the plan slips.' });
+      }
+      if (name === 'futures_bank') {
+        if (a.action === 'archive') { const x = await post('archive', { id: a.id, outcome: a.outcome, note: a.note }); S.bank = null; if (S.stage === 'home') show(); return JSON.stringify(x); }
+        const B = await get('?view=bank'); S.bank = B; return JSON.stringify({ free_slots: B.free, max: B.max, active: B.active.map(f => ({ id: f.id, objective: f.objective, pathway: f.pathway, progress: f.progress, attention: f.attention, conflicts: f.conflicts, next_review: f.next_checkin, open_steps: f.commitments.filter(c => c.status === 'open').map(c => c.what) })), in_vault: B.vault.length }).slice(0, 6000);
       }
       if (name === 'futures_checkin') { const x = await checkin({ status: a.status, actual_value: a.actual_value, note: a.note }); return JSON.stringify(x); }
       if (name === 'futures_history') { const L = await get(''); S.list = L; return JSON.stringify({ items: L.items.slice(0, 10).map(i => ({ question: i.question, date: i.created_at.slice(0, 10), verdict: i.verdict, chosen: i.chosen, status: i.status, due: i.due, prediction: i.prediction, last_checkin: i.checkins[0] || null })) }).slice(0, 6000); }
       return 'Unknown futures tool.';
     } catch (e) { return 'Futures error: ' + (e.message || e); }
+  }
+  function brief(r) {
+    if (r.qualitative) return JSON.stringify({ shown_on_screen: true, ...(r.quick ? { QUICK_READ: 'The full engine did not finish, so this is a quick read from what they told you. Say so in one line, present it, and offer to run the full version later.' } : {}), QUALITATIVE: 'Not enough of their own data for reliable numbers: say this early, and never state a percentage, chance or figure.', slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), routes: r.routes.map(x => ({ name: x.name, risk: lvl(x.risk), upside: lvl(x.reward), time: x.time_label, likely: x.likely, best: x.upside, worst: x.downside })), recommended: r.verdict, missing: r.missing }).slice(0, 7000);
+    return JSON.stringify({ shown_on_screen: true, slides: S.slides.map((s, i) => ({ index: i, title: s.title, say: s.say || '' })), metric: r.metric, reality_check: r.reality_check || '', key_variables: (r.key_variables || []).map(k => k.label + ': ' + k.p_low + '% to ' + k.p_high + '% of runs work'), routes: r.routes.map(x => { const sm = simOf(x.name) || {}; return { name: x.name, risk: x.risk, reward: x.reward, time: x.time_label, demands: x.demands, chance_pct: sm.p_success, likely: Math.round(sm.p50), bad_case: Math.round(sm.p10), good_case: Math.round(sm.p90), facts: x.claims.filter(c => c.kind === 'fact').length, assumptions: x.claims.filter(c => c.kind === 'assumption').length }; }), verdict: r.verdict, simulation_ranks_first: S.sim.winner, routes_scanned: r.scanned_count, futures_simulated: r.simulated_futures, missing_data: r.missing, sources_used: r.sources_used }).slice(0, 9000);
   }
   // Screen awareness: the slide he is looking at, not the whole deck.
   function screen() {

@@ -142,7 +142,11 @@ ${ctx.areas ? '- ' + ctx.areas + ' You run these areas for him: lead with a usef
 - SHORT FIRST: in voice, give the useful answer in one or two sentences straight away; go deeper only if he asks or the decision needs it.
 - SHOW ME: when a photo, document or screen would make your help much better (a letter, bill, contract, payslip, form, meal, error message, homework, a product), ask for it once, naming the Camera button under you ("tap Camera and add the document"). If he declines, do not ask again.
 - MIC: he can mute his mic with the button under you. A "(Context update: mic muted)" means you cannot hear him; he may type. Never comment on it unless he asks.
-- LONG TASKS: when something runs in the background (a futures analysis, a learning plan), keep him company usefully: one relevant thought, alternative or question at a time. Mention progress only from status updates you are given; never invent progress or percentages. If he wants quiet, stay quiet.`;
+- LONG TASKS: when something runs in the background (a futures analysis, a learning plan), keep him company usefully: one relevant thought, alternative or question at a time. Mention progress only from status updates you are given; never invent progress or percentages. If he wants quiet, stay quiet.
+- FAST vs DEEP: answer everyday things instantly from what you already know (no tool needed). Use the deep tools only when the question needs them: Futures for a real decision, the learning tools for a course; never make him wait for something you can say now.${ctx.knowledge ? `
+- WHAT YOU KNOW ABOUT HIM (typed, most reliable first; he can correct or delete any of it in Vault): ` + ctx.knowledge.split('\n').join(' | ') + `
+  Use it naturally to save him repeating himself; never ask what is already here. "Confirmed" and "they said" are facts from him; "observed" and "pattern" are tentative: phrase them as "it looks like…", never as certainty, and drop one if he disagrees (note_observation with the correction).` : ''}${ctx.futuresBank ? `
+- FUTURES BANK (what he is working towards): ${ctx.futuresBank}. Bring one up only when it is relevant, or when a step has slipped: gently, once.` : ''}`;
   return b;
 }
 
@@ -164,13 +168,16 @@ FLOW:
 1. OPEN: ${q ? `${who} has already told you the decision: "${String(q).replace(/"/g, "'").slice(0, 400)}". Acknowledge it in one line and go to step 2 now.` : `Greet ${who} by name and open proactively in two short sentences, using this (say it naturally, don't read it): "${String(op.line || '').replace(/"/g, "'")}". Then wait for the decision.`}
 2. GATHER: call futures_prepare with the decision. It returns what ${who}'s data already shows (memories, money where connected, commitments, calendar, goals, sleep, past chats and decisions) and only the questions the data cannot answer. Never ask anything the data already answers. Ask the remaining questions ONE AT A TIME in your own words, one short sentence each, and wait. Stop asking as soon as you have enough; never more than four. If the data is thin, that is fine: ask, don't guess.
    HARD LIMITS: at most 3 questions in total for one decision, counting any you asked before a restart. Never ask anything already answered (check already_answered), even in different words. If you are unsure, assume and say what you assumed.
-3. As soon as you have the answers, or have asked 3, or ${who} says "just show me", say "I've got enough, let me show you" and call futures_build with the decision and EVERY answer so far (q = your question, a = their words). It always puts a presentation on screen; never go back to asking questions after calling it. While it runs (up to a minute), keep ${who} company with one short, relevant fun fact, not a question.
+3. As soon as you have the answers, or have asked 3, or ${who} says "just show me", say "I've got enough, let me show you" and call futures_build with the decision and EVERY answer so far (q = your question, a = their words). It always puts a presentation on screen; never go back to asking questions after calling it. It runs in the background (30 to 60 seconds) and returns at once: say one line that you are building it, then keep ${who} company with one relevant, true thought about this kind of decision or one easy question about how they feel about it. Never invent progress or results; you get silent progress notes, mention them only if asked. If ${who} goes quiet, stay quiet. When it is ready you get a cue with the slides: present then.
 4. PRESENT: you drive the slides. For each slide call futures_slide with its index FIRST, then narrate it in 2-3 short sentences from its "say". Then move on yourself; don't ask permission for every slide. If ${who} interrupts, challenges a finding, asks to go back or asks a question, stop, answer honestly (fact vs assumption), revisit the slide if useful, then carry on.
    If the result is QUALITATIVE, say early on: "There isn't enough of your data yet for reliable numbers, so this is a qualitative read." Never say a percentage, chance or figure that the tools did not return.
 5. WHAT-IF: if ${who} asks "what if I put in 20 hours a week" or similar, call futures_lever once per change and explain the change in 1-2 sentences from the result only. (Numbers mode only.)
-6. RECOMMEND: name the strongest route on the evidence (never guaranteed), why, the main risks, and the conditions that would change your mind. Then ask if ${who} wants to go with it.
-7. COMMIT: only when ${who} agrees, call futures_save (with the route they chose). It turns the route into tracked steps with dates, reminders and a weekly check-in. Tell them in one line what you set up, and that you'll keep watching it and flag if it needs re-thinking.
-8. TRACKING: if ${who} says how a saved future is going, call futures_checkin.
+6. RECOMMEND: name the strongest route on the evidence (never guaranteed), why, the main risks, and the conditions that would change your mind. Then ASK whether ${who} agrees, and wait for a clear answer. If they disagree, ask which route they prefer and why, in one line.
+7. COMMIT (FUTURES BANK): only when ${who} clearly agrees, call futures_save (with the route they chose). Only AFTER it returns saved:true, say its say_this line ("Okay, I've added that to your Futures Bank..."), then one line on the steps and weekly review. Never say it is added before the tool confirms. The bank holds at most 3 active futures (exploring takes no slot): if futures_save returns bank_full, read its say_this, and only if ${who} picks one, call futures_bank action archive with that id, then futures_save again. If it returns conflicts_with_other_futures, raise the clash briefly and honestly with its suggestion.
+8. TRACKING: if ${who} says how a saved future is going, call futures_checkin. For "my futures" or progress, call futures_bank.
+9. RESUME: if the session line below says a decision is in progress, carry on from there (same slide, same answers); never restart or re-ask.${ctx.futuresSession ? `
+CURRENT SESSION: ${ctx.futuresSession}` : ''}${ctx.futuresBank ? `
+FUTURES BANK: ${ctx.futuresBank}` : ''}
 RULES: Only ${who}'s own data counts as fact; everything else is assumption, opinion or general knowledge, and you say which. Never invent information, statistics or probabilities. Quote only counts the tools return. No investment or trading advice; finance is read-only. Keep every turn short; they can see the slides.${due ? `
 SAVED FUTURES DUE A CHECK-IN: ${due}. In your opening, ask briefly how one of these is going before anything new, and call futures_checkin with what they say.` : ''}`);
 }
@@ -361,7 +368,7 @@ async function loadContext(T) {
       db(`calendar_events?select=id,summary&debrief_status=eq.offered&end_at=gte.${new Date(Date.now() - 12 * 36e5).toISOString()}&end_at=lte.${new Date().toISOString()}`).catch(() => []),
       db('meeting_notes?select=summary&order=created_at.desc&limit=3').catch(() => [])
     ])).catch(() => null).then(mark('google'));
-    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments, sleepLast, noticed, areas] = await Promise.all([
+    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments, sleepLast, noticed, areas, knowledge, futuresBank] = await Promise.all([
       pP.then(mark('profile')),
       db('memories?select=category,content&order=created_at.desc&limit=60'),
       db('onboarding_answers?select=topic,question,answer&order=created_at.asc&limit=200'),
@@ -375,9 +382,11 @@ async function loadContext(T) {
       require('./_commit').contextLine().catch(() => ''),
       require('./_neuro').sleepLine().catch(() => ''),
       require('./_proactive').contextLine().catch(() => ''),
-      require('./_areas').contextLine().catch(() => '')
+      require('./_areas').contextLine().catch(() => ''),
+      require('./_consolidate').contextLine().catch(() => ''),
+      require('./_futures').bankLine().catch(() => '')
     ]);
-    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments, sleepLast, noticed, areas };
+    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments, sleepLast, noticed, areas, knowledge, futuresBank };
     if (mon) { ctx.money = mon.money; ctx.patterns = mon.patterns; }
     if (goog && life && life.google && life.google.connected) { ctx.calendar = goog[0]; ctx.pendingDebriefs = goog[1]; ctx.recentNotes = goog[2]; }
     return ctx;
@@ -391,6 +400,7 @@ const FUTURES_TOOLS = [
   { name: 'futures_lever', description: 'What-if: move a lever and re-run the simulation live on his screen. Returns what changed.', parameters: OBJ({ lever: { type: 'STRING', enum: ['hours_per_week', 'savings_per_month', 'timeline_months', 'risk_appetite'] }, value: { type: 'NUMBER', description: 'new value (hours/week, £/month, months, or 0-100 risk appetite)' } }, ['lever', 'value']) },
   { name: 'futures_save', description: 'Save this future so Freya tracks it weekly against what actually happens. Only after he agrees.', parameters: OBJ({ route: STR('route he is going with (default: the winner)') }, []) },
   { name: 'futures_checkin', description: 'Record how a saved future is going (predicted vs actual).', parameters: OBJ({ status: { type: 'STRING', enum: ['ahead', 'on_track', 'behind', 'off_track', 'achieved', 'abandoned'] }, actual_value: { type: 'NUMBER', description: 'where he actually is on the metric, if he said' }, note: STR('short note in his words') }, ['status']) },
+  { name: 'futures_bank', description: 'Your Futures Bank: list the active futures (max 3) with real progress, attention flags and clashes, or archive one to the Vault (frees a slot). Archive only when he asks or picks one.', parameters: OBJ({ action: { type: 'STRING', enum: ['list', 'archive'] }, id: STR('future id (for archive)'), outcome: { type: 'STRING', enum: ['achieved', 'abandoned', 'archived'] }, note: STR('short reason in his words') }, ['action']) },
   { name: 'futures_history', description: 'List the futures he has weighed or saved (and which are due a check-in).', parameters: OBJ({}, []) }
 ];
 
@@ -418,6 +428,7 @@ module.exports = withUser(async (req, res) => {
   } else if (wanted === 'futures' && ctx.memory) {
     ctx.futuresDue = await require('./_futures').dueSummary().catch(() => []);
     ctx.futuresOpener = await require('./_futures').opener().catch(() => ({}));
+    [ctx.futuresSession, ctx.futuresBank] = await Promise.all([require('./_fsession').contextLine().catch(() => ''), require('./_futures').bankLine().catch(() => '')]);
     ctx.special = { mode: 'futures', text: futuresPersona(ctx, String((req.query && req.query.q) || '').slice(0, 600)), tools: FUTURES_TOOLS };
   }
   const status = (ctx.profile && ctx.profile.onboarding_status) || 'not_started';

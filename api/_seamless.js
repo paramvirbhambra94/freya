@@ -9,7 +9,7 @@ const MAX_ATTEMPTS = 3, LEASE_MS = 4 * 60e3;
 const HANDLERS = {}; // kind -> async (args, progress) => result
 const register = (kind, fn) => { HANDLERS[kind] = fn; };
 const load = kind => { if (HANDLERS[kind]) return HANDLERS[kind];
-  try { ({ futures: () => require('./_futures_task'), las_build: () => require('./_las'), las_lesson: () => require('./_las'), consolidate: () => require('./_consolidate'), research: () => require('./_las') }[kind] || (() => null))(); } catch (e) {}
+  try { ({ futures: () => require('./_futures'), las_build: () => require('./_las'), las_lesson: () => require('./_las'), consolidate: () => require('./_consolidate'), research: () => require('./_las') }[kind] || (() => null))(); } catch (e) {}
   return HANDLERS[kind]; };
 const view = t => t && ({ id: t.id, kind: t.kind, status: t.status, progress: t.progress || {}, result: t.status === 'done' ? t.result : null, error: t.status === 'failed' ? t.error : null, created_at: t.created_at, updated_at: t.updated_at });
 
@@ -39,9 +39,10 @@ async function cancel(id) {
 
 // Claim (queued, or running with an expired lease) -> run the handler -> done/failed. Progress written as it goes.
 async function runTask(id) {
-  const now = new Date(), lease = new Date(Date.now() + LEASE_MS).toISOString();
+  const now = new Date();
   const [t] = await db(`neuro_tasks?select=*&id=eq.${encodeURIComponent(id)}`) || [];
   if (!t) return null;
+  const LMS = t.kind === 'futures' ? 75000 : LEASE_MS, lease = new Date(Date.now() + LMS).toISOString(); // futures run inside one 60s function
   if (!(t.status === 'queued' || (t.status === 'running' && (!t.lease_until || new Date(t.lease_until) < now)))) return t;
   if ((t.attempts || 0) >= MAX_ATTEMPTS) { const [f] = await db(`neuro_tasks?id=eq.${t.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'failed', error: 'gave_up_after_' + MAX_ATTEMPTS + '_attempts', updated_at: now.toISOString() } }); return f; }
   const claimed = await db(`neuro_tasks?id=eq.${t.id}&status=eq.${t.status}&attempts=eq.${t.attempts || 0}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'running', attempts: (t.attempts || 0) + 1, lease_until: lease, updated_at: now.toISOString() } });
@@ -50,7 +51,7 @@ async function runTask(id) {
   if (!h) { const [f] = await db(`neuro_tasks?id=eq.${t.id}`, { method: 'PATCH', prefer: 'return=representation', body: { status: 'failed', error: 'no_handler', updated_at: new Date().toISOString() } }); return f; }
   let cancelled = false;
   const progress = async p => { // real progress from the handler; also notices a cancel
-    const r = await db(`neuro_tasks?id=eq.${t.id}&status=eq.running`, { method: 'PATCH', prefer: 'return=representation', body: { progress: p, lease_until: new Date(Date.now() + LEASE_MS).toISOString(), updated_at: new Date().toISOString() } }).catch(() => null);
+    const r = await db(`neuro_tasks?id=eq.${t.id}&status=eq.running`, { method: 'PATCH', prefer: 'return=representation', body: { progress: p, lease_until: new Date(Date.now() + LMS).toISOString(), updated_at: new Date().toISOString() } }).catch(() => null);
     if (r && !r.length) cancelled = true;
     return !cancelled;
   };

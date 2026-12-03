@@ -201,14 +201,14 @@ function salahTimes(q) {
 
 // ---------------- What Freya learned ----------------
 async function observations() {
-  const rows = await db('neuro_observations?select=id,domain,text,evidence,confidence,source,status,created_at,updated_at&status=neq.dismissed&order=created_at.desc&limit=100');
+  const rows = await db('neuro_observations?select=id,domain,text,evidence,confidence,source,status,kind,seen,last_seen,created_at,updated_at&status=neq.dismissed&order=updated_at.desc&limit=100');
   return { observations: rows };
 }
 async function observationEdit(b) {
   const id = +b.id; if (!id) return { ok: false, error: 'bad id' };
   if (b.remove) { await db(`neuro_observations?id=eq.${id}`, { method: 'DELETE' }); return { ok: true, removed: id }; }
   const text = clip(String(b.text || ''), 400).trim(); if (!text) return { ok: false, error: 'Empty' };
-  await db(`neuro_observations?id=eq.${id}`, { method: 'PATCH', body: { text, status: 'corrected', confidence: 'high', source: 'corrected by you', updated_at: new Date().toISOString() } });
+  await db(`neuro_observations?id=eq.${id}`, { method: 'PATCH', body: { text, status: 'corrected', kind: 'fact', confidence: 'high', source: 'corrected by you', updated_at: new Date().toISOString() } });
   return { ok: true };
 }
 const LEARN_SCHEMA = OBJ({ observations: ARR(OBJ({ domain: { type: 'STRING', enum: ['mood', 'stress', 'confidence', 'communication', 'sleep', 'self_worth', 'routine', 'other'] }, text: S('one specific, non-diagnostic observation about Eesah, phrased as a pattern, max 25 words'), evidence: S('the short quote or behaviour from HIS OWN words it rests on'), confidence: LMH('how well supported') }), 'max 3; empty if nothing is genuinely supported') });

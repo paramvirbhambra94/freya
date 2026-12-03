@@ -36,12 +36,22 @@ await ctx.route(u => /\/api\//.test(u.pathname), async r => {
     const legacy = { id: '33333333-3333-3333-3333-333333333333', question: 'Save £1,200 by June?', created_at: '2026-10-01T10:00:00Z', v: 1, verdict: 'Steady £200/month', simulated: 3000, saved: false, due: false, checkins: [] };
     if (!body) {
       if (u.searchParams.get('view') === 'opener') return J({ ok: true, first: 'Eesah', line: "Hi Eesah. I've got your commitments, calendar and past decisions to work from. What's the decision on your mind?", suggestions: ['a money decision', 'a career or business move'], known: ['commitments', 'calendar'], facts: 6, thin: false, due: 0 });
+      if (u.searchParams.get('view') === 'task') { const t = (globalThis.__T || {})[u.searchParams.get('id')]; return J(t ? { ...t, updated_at: new Date().toISOString() } : { error: 'not_found' }); }
+      if (u.searchParams.get('view') === 'session') return J({ ok: true, session: null });
+      if (u.searchParams.get('view') === 'bank') return J({ ok: true, max: 3, free: store.saved ? 2 : 3, active: store.saved ? [{ id: FX.id, status: 'tracking', objective: FX.question, pathway: store.saved.chosen, reasoning: 'It fits your net.', assumptions: ['Steady income'], milestones: [], risks: ['Could stall'], review_dates: ['2026-12-05'], observations: [], changes: [{ at: new Date().toISOString(), what: 'Added' }], conflicts: [], attention: null, progress: { done: 1, total: 3, missed: 0, overdue: 0, pct: 33 }, next_checkin: '2026-12-05', commitments: [{ id: 1, what: 'Open a savings pot', status: 'done' }, { id: 2, what: 'Set up £200 standing order', status: 'open', due_at: '2026-12-08T09:00:00Z' }] }] : [], vault: [] });
       if (u.searchParams.get('view') === 'due') return J({ due: store.saved ? 1 : 0, items: [] });
       if (u.searchParams.get('view') === 'get') return J(u.searchParams.get('id') === legacy.id ? { ok: true, id: legacy.id, question: legacy.question, created_at: legacy.created_at, routes: [{ name: 'Steady £200/month', summary: 'Auto-save', risk: 'low', reward: 'medium', likelihood: 'high', upside: 'u', downside: 'd', first_step: 'f', evidence: [], assumptions: [] }], recommended: 'Steady £200/month', why: 'fits', simulated_futures: 3000 } : { ...FX, saved: !!store.saved, ...(store.saved || {}), checkins: store.checkins });
       return J({ items: [item, legacy], due: item.due ? 1 : 0, lifetime_simulated: FX.simulated_futures + 3000 });
     }
     if (body.action === 'clarify' && globalThis.__CLAR === 'loop') { await new Promise(x => setTimeout(x, 200)); return J({ ok: true, question: body.question, framing: body.question, questions: [{ q: 'Where are you with this right now?' }, { q: 'What would you count as a win, and by when?' }, { q: 'How much could you put aside each month?' }, { q: 'Is the date fixed?' }], known: [] }); }
     if (body.action === 'clarify') { await new Promise(x => setTimeout(x, 300)); return J({ ok: true, question: body.question, framing: 'Go freelance or stay employed?', questions: [{ q: 'How many hours a week could you give it?', why: 'Sets which routes are realistic' }, { q: 'How many months of costs have you saved?', why: 'Runway decides the risk' }], known: ['You sleep about 6.5h on weeknights (F2)'], facts: 6, missing: ['No bank data for this account'] }); }
+    if (body.action === 'session') return J({ ok: true, session: { question: body.question, stage: 'gathering', asked: [], answers: [] }, questions: body.questions || [] });
+    if (body.action === 'analyse_start') { const T = globalThis.__T = globalThis.__T || {}; const id = 'task-' + Object.keys(T).length; T[id] = { id, status: 'queued', progress: { step: 'queued', pct: 0 }, body }; return J(T[id]); }
+    if (body.action === 'task_run') { const t = globalThis.__T[body.id]; t.status = 'running'; t.progress = { step: 'Reading what your own data says', pct: 8 }; await new Promise(x => setTimeout(x, 300));
+      const mode = globalThis.__ANALYSE || 'full', q = t.body.question;
+      if (mode === 'broken') { t.status = 'failed'; t.error = 'engine'; return J({ ok: true }); }
+      t.result = mode === 'quick' ? { ...FX, question: q, qualitative: true, quick: true, simulated_futures: 0, key_variables: [], disclaimer: 'Quick read built from what you told me and your data: the full engine did not answer in time, so no chances or figures are shown.' } : mode === 'qual' ? { ...FX, question: q, qualitative: true, simulated_futures: 0, key_variables: [], disclaimer: 'Qualitative scenario analysis: there is not enough of your own data yet for reliable numbers, so no chances or figures are shown.' } : { ...FX, question: q };
+      t.status = 'done'; t.progress = { step: 'done', pct: 100 }; return J({ ok: true }); }
     if (body.action === 'analyse') { await new Promise(x => setTimeout(x, 900));
       const mode = globalThis.__ANALYSE || 'full';
       if (mode === 'broken') return J({ error: 'Futures engine error' }, 502);
@@ -112,6 +122,7 @@ ok('voice: voice bar has no text box', await p.isVisible('#fx-voice') && !(await
 ok('a11y: text alternative hidden by default', !(await p.isVisible('#fx-kbdi')));
 await p.click('#fx-kbdb'); ok('a11y: keyboard toggle reveals one small field', await p.isVisible('#fx-kbdi')); await p.click('#fx-kbdb');
 const emit = o => p.evaluate(o => window.__socks[window.__socks.length - 1].emit(o), o);
+const cueData = () => p.evaluate(() => { const m = window.__sent.filter(x => x.realtimeInput && /analysis is ready|did not finish|engine is unavailable|app locked/.test(x.realtimeInput.text || '')).pop(); if (!m) return null; const t = m.realtimeInput.text; const i = t.indexOf('DATA: '); return i < 0 ? { note: t } : JSON.parse(t.slice(i + 6).replace(/\)$/, '')); });
 const lastResp = id => p.evaluate(id => { const m = window.__sent.filter(x => x.toolResponse).map(x => x.toolResponse.functionResponses).flat().find(f => f.id === id); return m && m.response.result; }, id);
 // Freya gathers (tool), shows what she knows and asks out loud: nothing to fill in
 await emit({ toolCall: { functionCalls: [{ id: 'g1', name: 'futures_prepare', args: { question: 'Should I go freelance or stay employed?' } }] } }); await p.waitForTimeout(900);
@@ -122,9 +133,10 @@ await emit({ toolCall: { functionCalls: [{ id: 'b1', name: 'futures_build', args
 await p.waitForSelector('.fx-building', { timeout: 3000 }).catch(() => {}); ok('building: progress shown', await p.isVisible('.fx-building').catch(() => false));
 await shot('building');
 await p.waitForSelector('#fx-track', { timeout: 8000 });
-const an = posts.find(x => x.action === 'analyse'); ok('analyse: spoken answers sent with the question', an && an.answers && an.answers[0].a === '15 a week', an);
+const an = posts.find(x => x.action === 'analyse_start'); ok('analyse: spoken answers sent with the question', an && an.answers && an.answers[0].a === '15 a week', an);
 await p.waitForTimeout(400);
-const b1 = JSON.parse(await lastResp('b1') || '{}'); ok('build: slides returned for Freya to present', (b1.slides || []).length === 9, b1.slides && b1.slides.length);
+const b1r = JSON.parse(await lastResp('b1') || '{}'); ok('build: returns at once (background) with an engagement rule', b1r.started && b1r.background && /stay quiet/.test(b1r.rule || ''), b1r);
+await p.waitForTimeout(900); const b1 = await cueData() || {}; ok('build: slides returned for Freya to present', (b1.slides || []).length === 9, b1.slides && b1.slides.length);
 const slides = await p.$$eval('#fx-track > .fx-slide', s => s.map(x => x.dataset.k));
 ok('deck: scan → narrowing → 3 routes → compare → evidence → what-if → verdict', slides.length === 9, slides);
 ok('deck: no sliders or radio buttons anywhere', !(await p.$('#fx-track input')));
@@ -164,7 +176,7 @@ ok('voice: history tool lists futures', /Freelance|freelance/.test(await lastRes
 globalThis.__ANALYSE = 'qual';
 await emit({ toolCall: { functionCalls: [{ id: 'q2', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [{ q: 'Where are you now?', a: 'just an idea' }] } }] } });
 await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(500);
-const q2 = JSON.parse(await lastResp('q2') || '{}'); ok('thin: qualitative result flagged for Freya', !!q2.QUALITATIVE, Object.keys(q2));
+await p.waitForTimeout(900); const q2 = await cueData() || {}; ok('thin: qualitative result flagged for Freya', !!q2.QUALITATIVE, Object.keys(q2));
 const deckTxt = await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].map(s => s.textContent).join(' '));
 ok('thin: no percentages, chances or simulated counts on any slide', !/\d+(\.\d+)?\s*%|\bchance of\b|of simulated runs|[\d,]+ futures simulated/i.test(deckTxt), (deckTxt.match(/.{20}(\d+%|chance of|simulated).{20}/i) || [''])[0]);
 ok('thin: labelled as qualitative', /Qualitative/i.test(deckTxt));
@@ -182,7 +194,7 @@ ok('loop: visible "I\'ve got enough, show me" button while gathering', await p.i
 await shot('gather-ready');
 globalThis.__ANALYSE = 'broken';
 await emit({ toolCall: { functionCalls: [{ id: 'l2', name: 'futures_build', args: { question: 'Should I marry my partner abroad in 2027?', answers: [{ q: 'Where are you with this right now?', a: 'Just an idea' }] } }] } }); await p.waitForTimeout(2600);
-const l2 = JSON.parse(await lastResp('l2') || '{}'); ok('loop: unreachable engine never asks a question back', !l2.need_more && !l2.ask_naturally && /Do NOT ask|Ask NO/i.test(l2.note || ''), l2);
+const l2 = await cueData() || {}; ok('loop: unreachable engine never asks a question back', !l2.need_more && !l2.ask_naturally && /Do NOT ask|Ask NO/i.test(l2.note || ''), l2);
 ok('loop: no broken screen, Try again offered', await p.isVisible('.fx-gather') && /Try again/.test(await p.textContent('#fx-ready')));
 await emit({ toolCall: { functionCalls: [{ id: 'l3', name: 'futures_prepare', args: { question: 'Should I marry my partner abroad in 2027?' } }] } }); await p.waitForTimeout(900);
 const l3 = JSON.parse(await lastResp('l3') || '{}'); ok('loop: re-prepare never repeats an asked question', (l3.questions || []).length === 0, l3.questions);
@@ -193,8 +205,8 @@ ok('loop: tapping "show me" in a call tells Freya to present now', !!cueR, cueR)
 globalThis.__ANALYSE = 'quick';
 await emit({ toolCall: { functionCalls: [{ id: 'l4', name: 'futures_build', args: { question: 'Should I marry my partner abroad in 2027?', answers: [{ q: 'How much could you put aside each month?', a: '1,000 from December' }] } }] } });
 await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(400);
-const l4 = JSON.parse(await lastResp('l4') || '{}'); ok('loop: engine fallback still shows a presentation (quick read flagged)', l4.shown_on_screen && !!l4.QUICK_READ && !!l4.QUALITATIVE, Object.keys(l4));
-const an4 = posts.filter(x => x.action === 'analyse').pop(); ok('loop: every answer so far is sent (merged, no duplicates)', an4 && an4.answers.length === 2 && an4.answers.some(a => /Just an idea/.test(a.a)), an4 && an4.answers);
+await p.waitForTimeout(900); const l4 = await cueData() || {}; ok('loop: engine fallback still shows a presentation (quick read flagged)', l4.shown_on_screen && !!l4.QUICK_READ && !!l4.QUALITATIVE, Object.keys(l4));
+const an4 = posts.filter(x => x.action === 'analyse_start').pop(); ok('loop: every answer so far is sent (merged, no duplicates)', an4 && an4.answers.length === 2 && an4.answers.some(a => /Just an idea/.test(a.a)), an4 && an4.answers);
 globalThis.__CLAR = '';
 globalThis.__ANALYSE = 'full';
 await p.click('#fx-vend'); await p.waitForTimeout(600); ok('voice: End closes voice bar', !(await p.isVisible('#fx-voice')));
@@ -204,6 +216,14 @@ ok('home: due tag shows the check-in', /due|check/i.test(await p.textContent('#n
 await p.click('#nx-fut-open'); await p.waitForTimeout(1500);
 ok('home CTA opens Futures', await p.evaluate(() => document.body.dataset.neuroPage) === 'futures');
 ok('futures: returning resumes where Freya left off', await p.isVisible('.fx-gather') || await p.isVisible('#fx-track'));
+// ---- Futures Bank on the Futures home ----
+await p.evaluate(() => { const S = window.freyaFutures.state(); S.bank = null; S.stage = 'home'; window.freyaFutures.render && 0; document.getElementById('fx-back') && document.getElementById('fx-back').click(); });
+await p.waitForSelector('.fx-bank .fx-slot.on', { timeout: 5000 }).catch(() => {});
+ok('bank: Your Futures shows active slot with real progress', /1 of 3 active/.test(await p.textContent('.fx-bank')) && /33%/.test(await p.textContent('.fx-slot.on')), await p.textContent('.fx-bank').catch(() => ''));
+ok('bank: two free slots shown', (await p.$$('.fx-slot:not(.on)')).length === 2);
+await p.click('.fx-slot.on > button'); await p.waitForTimeout(300);
+ok('bank: details open with steps and actions', await p.isVisible('.fx-bdet') && (await p.$$('.fx-steps li')).length >= 2 && !!(await p.$('[data-bka]')));
+await shot('bank');
 await p.click('#fx-back').catch(() => {}); await p.waitForSelector('#fx-due', { timeout: 4000 }).catch(() => {}); await shot('home-due');
 const nck = tokens.length;
 await p.click('#fx-due', { timeout: 5000 }).catch(e => errors.push('no due banner')); await p.waitForTimeout(1500);

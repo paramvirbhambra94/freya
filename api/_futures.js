@@ -228,25 +228,31 @@ function quickRead(question, answers, facts) {
     verdict: { route: 'Balanced plan', why: 'On what you have told me so far, a date with checkpoints gives you momentum without betting everything at once.' + said, steps: ['Pick a target date you would be happy with', 'Write down the three things that must be in place before it', 'Check in with Freya each month and adjust'], would_change: 'Firm numbers on your time and money could favour the steady or the fast route.', confidence: 'low' },
     missing: ['A fuller engine run with your numbers'], reality_check: '', narration: { scan: 'I looked at the main ways this could go, by pace.', narrowing: 'Three paces survived: steady, balanced and fast.', comparison: 'Steady is safest, fast is quickest, balanced sits between.', evidence: 'This is a quick read from what you told me, so it is qualitative.', levers: 'Your time and money each month matter most.', verdict: 'On what you have told me, the balanced plan is the strongest start.' } };
 }
-async function engine(question, g, answers) {
-  const t0 = Date.now(), errs = [];
+async function engine(question, g, answers, opt = {}) {
+  const t0 = Date.now(), errs = [], budget = opt.budget || 110000; // a 60s function must finish inside its budget
   const run = (extra, o) => gen([{ text: analysisPrompt(question, g.facts, g.missing) + extra }], ANALYSIS, { models: ['gemini-flash-latest', 'gemini-flash-lite-latest'], temperature: 0.4, ...o })
     .then(raw => { const v = validate(raw && typeof raw === 'object' ? raw : {}, g.facts); if (!v.routes.length) throw new Error('no_routes'); return v; })
     .catch(e => { errs.push(String(e.message || e).slice(0, 120)); return null; });
-  let v = await run('', { timeout: 50000, reason: 'low', maxTokens: 16000 }), quick = false;
-  if (!v && Date.now() - t0 < 100000) v = await run(BRIEF, { timeout: 30000, reason: 'low', maxTokens: 8000 });
+  let v = await run('', { timeout: Math.max(15000, Math.min(50000, budget - 13000)), reason: 'low', maxTokens: 16000 }), quick = false;
+  if (opt.progress && !v) await opt.progress({ step: 'Full model was slow: running the brief model', pct: 60 });
+  const left = budget - (Date.now() - t0);
+  if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(30000, left - 3000), reason: 'low', maxTokens: 8000 });
   if (!v) { quick = true; v = validate(quickRead(question, answers, g.facts), g.facts); }
   return { v, quick, errs, ms: Date.now() - t0 };
 }
-async function analyse(b) {
+async function analyse(b, progress) {
+  const T0 = Date.now(), step = async (s, pct) => progress ? progress({ step: s, pct }) : true;
   const question = clip(String(b.question || ''), 600).trim();
   if (question.length < 6) return { ok: false, error: 'Tell Freya the decision you are weighing.' };
   const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 4).map(a => ({ q: clip(a && a.q, 200), a: clip(a && a.a, 400) })).filter(a => a.a.trim());
+  if (await step('Reading what your own data says', 8) === false) return { ok: false, cancelled: true };
   const g = await gather();
+  if (await step(`Found ${g.facts.length} facts from your data; modelling the routes`, 25) === false) return { ok: false, cancelled: true };
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
   // The engine NEVER sends him back to questions (that was the loop): full analysis, then a brief one, then a quick read
   // built only from what he and his data said. Every path ends in a presentation.
-  const { v, quick, errs } = await engine(question, g, answers);
+  const { v, quick, errs } = await engine(question, g, answers, { budget: 54000 - (Date.now() - T0), progress });
+  if (await step(`Simulating ${v.routes.length} routes`, 80) === false) return { ok: false, cancelled: true };
   if (errs.length) { console.warn('futures engine:', errs.join(' | ')); setProfile('futures_last_error', JSON.stringify({ at: new Date().toISOString(), errs, quick })).catch(() => {}); }
   // Enough of HIS evidence for numbers? Facts from his own data (not general knowledge) plus his answers.
   const own = g.facts.filter(f => f.source !== 'general').length;
@@ -279,24 +285,114 @@ function predicted(result, levers, route) {
   const r = sim.routes.find(x => x.name === route) || sim.routes.find(x => x.name === sim.winner);
   return r ? { route: r.name, p_success: r.p_success, p10: Math.round(r.p10), p50: Math.round(r.p50), p90: Math.round(r.p90), unit: (result.metric || {}).unit, metric: (result.metric || {}).label, months: sim.levers.timeline_months } : null;
 }
+const MAX_ACTIVE = 3;
+const activeRows = () => db('neuro_futures?select=id,question,chosen,bank,result,created_at&saved=eq.true&status=eq.tracking&order=created_at.asc&limit=10');
+const bankName = r => clip((r.bank && r.bank.objective) || r.question, 120);
+// The Futures Bank record: what is being worked towards and how, kept alongside the analysis it came from.
+function bankOf(row, route, pred, next) {
+  const res = row.result || {}, rt = (res.routes || []).find(x => x.name === route) || {}, vd = res.verdict || {};
+  const steps = route === vd.route ? (vd.steps || []) : [];
+  return {
+    objective: clip(row.question, 300), pathway: route, reasoning: clip(route === vd.route ? vd.why : rt.summary, 600),
+    assumptions: (rt.claims || []).filter(c => c.kind === 'assumption').map(c => clip(c.text, 200)).slice(0, 5),
+    milestones: steps.map((t, i) => ({ text: clip(t, 200), due_hint: ['in 3 days', 'next week', 'in 2 weeks'][i] })),
+    commitments: [], risks: [rt.downside, ...(rt.demands || [])].filter(Boolean).map(x => clip(x, 200)).slice(0, 4),
+    review_dates: [next], observations: [], changes: [{ at: new Date().toISOString(), what: `Added to the Futures Bank on the route "${route}"` }],
+    progress: { done: 0, total: steps.length, missed: 0, overdue: 0, pct: 0 }, prediction: pred || null, conflicts: []
+  };
+}
+const CONFLICT = OBJ({ conflicts: ARR(OBJ({ with: S('the exact objective of the OTHER future it clashes with'), issue: S('the concrete clash: shared money, time, location or a contradiction, max 30 words'), suggestion: S('one practical way to reconcile them, max 25 words') })) });
+async function conflicts(newBank, others) {
+  if (!others.length) return [];
+  const txt = others.map((o, i) => `${i + 1}. ${bankName(o)} - route: ${o.chosen || ''}; needs: ${((o.bank && o.bank.risks) || []).join('; ')}`).join('\n');
+  try {
+    const r = await gen([{ text: `A person is working towards several futures at once. Find REAL clashes only (competing for the same money, the same hours, incompatible locations or timelines, or one undermining the other). If there is no real clash, return an empty list. Do not invent numbers.\n\nNEW: ${newBank.objective} - route: ${newBank.pathway}; demands: ${newBank.risks.join('; ')}\n\nALREADY ACTIVE:\n${txt}` }], CONFLICT, { timeout: 15000, maxTokens: 700, temperature: 0.2 });
+    return ((r && r.conflicts) || []).filter(c => c && c.issue && others.some(o => bankName(o) === c.with || String(c.with).toLowerCase().includes(String(bankName(o)).toLowerCase().slice(0, 25)))).slice(0, 3).map(c => ({ with: clip(c.with, 120), issue: clip(c.issue, 240), suggestion: clip(c.suggestion, 200) }));
+  } catch (e) { return []; }
+}
 async function save(b) {
   if (!UUID.test(String(b.id))) return { ok: false, error: 'Unknown future' };
-  const row = (await db(`neuro_futures?select=id,result,levers&id=eq.${b.id}`))[0];
+  const row = (await db(`neuro_futures?select=id,question,result,levers,saved,status,chosen,bank&id=eq.${b.id}`))[0];
   if (!row) return { ok: false, error: 'Unknown future' };
+  // Saving twice is harmless: no second copy, no duplicate commitments.
+  if (row.saved && row.status === 'tracking') return { ok: true, saved: true, already: true, chosen: row.chosen, bank: row.bank, say: `That one is already in your Futures Bank.` };
+  const active = (await activeRows()).filter(r => r.id !== row.id);
+  if (active.length >= MAX_ACTIVE) return { ok: false, bank_full: true, max: MAX_ACTIVE, active: active.map(r => ({ id: r.id, objective: bankName(r), route: r.chosen })), say: `Your Futures Bank already holds ${MAX_ACTIVE} active futures. To add this one, one of them needs to be completed or archived to the Vault first. Which would you like to move?` };
   const levers = b.levers ? FM.normLevers(b.levers, row.result.defaults) : row.levers;
   const route = b.chosen ? clip(String(b.chosen), 120) : (row.result.verdict && row.result.verdict.route) || null;
   const pred = predicted(row.result, levers, route);
   const next = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-  await db(`neuro_futures?id=eq.${b.id}`, { method: 'PATCH', body: { saved: true, levers, chosen: route, status: 'tracking', next_checkin: next, prediction: pred } });
-  // Route -> execution: the verdict's first steps become tracked commitments (nudges + "did you do it?"), due over
-  // the next three weeks, linked back to this future; the weekly check-in is already scheduled above.
-  const steps = (route === (row.result.verdict && row.result.verdict.route) ? (row.result.verdict.steps || []) : []).slice(0, 3);
-  const whens = ['in 3 days', 'next week', 'in 2 weeks'], made = [];
-  for (const [i, st] of steps.entries()) {
-    const r = await require('./_commit').add({ what: clip(String(st), 200), when: whens[i], source: 'manual', source_ref: 'future:' + b.id, quote: `Futures: ${route}` }).catch(() => null);
-    if (r && r.ok) made.push(r.confirm || st);
+  const bank = bankOf(row, route, pred, next);
+  try { await db(`neuro_futures?id=eq.${b.id}`, { method: 'PATCH', body: { saved: true, levers, chosen: route, status: 'tracking', next_checkin: next, prediction: pred, bank } }); }
+  catch (e) { if (/futures_bank_full/.test(e.message)) return { ok: false, bank_full: true, max: MAX_ACTIVE, active: active.map(r => ({ id: r.id, objective: bankName(r), route: r.chosen })), say: `Your Futures Bank is full (${MAX_ACTIVE} active). Which one should move to the Vault?` }; throw e; }
+  // Route -> execution: milestones become tracked commitments linked back to this future (never duplicated).
+  const have = await db(`neuro_commitments?select=id,what&source_ref=eq.future:${b.id}`).catch(() => []);
+  const made = [], ids = have.map(h => h.id);
+  for (const m of bank.milestones) {
+    if (have.some(h => h.what.toLowerCase() === m.text.toLowerCase())) continue;
+    const open = await db(`neuro_commitments?select=id&status=eq.open&what=ilike.${encodeURIComponent(m.text.replace(/[*%,()]/g, ' '))}&limit=1`).catch(() => []);
+    if (open[0]) { if (!ids.includes(open[0].id)) ids.push(open[0].id); continue; } // already committed elsewhere: link it
+    const r = await require('./_commit').add({ what: m.text, when: m.due_hint, source: 'manual', source_ref: 'future:' + b.id, quote: `Futures: ${route}` }).catch(() => null);
+    // an identical commitment that already exists (from another future or a chat) is linked, never duplicated
+    if (r && r.ok && r.commitment) { if (!ids.includes(r.commitment.id)) ids.push(r.commitment.id); if (!r.duplicate) made.push(r.confirm || m.text); }
   }
-  return { ok: true, saved: true, chosen: route, next_checkin: next, prediction: pred, commitments: made };
+  bank.commitments = ids; bank.progress.total = ids.length || bank.progress.total;
+  bank.conflicts = await conflicts(bank, active);
+  await db(`neuro_futures?id=eq.${b.id}`, { method: 'PATCH', body: { bank } }).catch(() => {});
+  return { ok: true, saved: true, chosen: route, next_checkin: next, prediction: pred, commitments: made, slots_used: active.length + 1, max: MAX_ACTIVE, conflicts: bank.conflicts,
+    say: `Okay, I've added that to your Futures Bank. We'll work towards this together.` };
+}
+// Completed, abandoned or replaced futures move to the Vault (kept, never deleted), freeing a slot.
+const ARCHIVE = ['achieved', 'abandoned', 'archived'];
+async function archive(b) {
+  if (!UUID.test(String(b.id))) return { ok: false, error: 'Unknown future' };
+  const row = (await db(`neuro_futures?select=id,bank,status,question&id=eq.${b.id}&saved=eq.true`))[0];
+  if (!row) return { ok: false, error: 'Unknown future' };
+  const status = ARCHIVE.includes(b.outcome) ? b.outcome : 'archived';
+  const bank = row.bank || { objective: row.question, changes: [] };
+  bank.changes = (bank.changes || []).concat({ at: new Date().toISOString(), what: `Moved to the Vault (${status})${b.note ? ': ' + clip(b.note, 200) : ''}` });
+  await db(`neuro_futures?id=eq.${row.id}`, { method: 'PATCH', body: { status, next_checkin: null, bank, outcome: clip(`${status}${b.note ? ' - ' + b.note : ''}`, 300) } });
+  await db(`neuro_commitments?source_ref=eq.future:${row.id}&status=eq.open`, { method: 'PATCH', body: { status: 'dropped', updated_at: new Date().toISOString() } }).catch(() => {});
+  return { ok: true, archived: true, status, slots_used: (await activeRows()).length, max: MAX_ACTIVE };
+}
+// Your Futures: the active bank (max 3) with live progress, and what has moved to the Vault.
+async function bankView() {
+  const rows = await db('neuro_futures?select=id,question,chosen,status,bank,next_checkin,prediction,created_at,outcome&saved=eq.true&order=created_at.desc&limit=40');
+  const ids = rows.map(r => r.id);
+  const linked = [...new Set(rows.flatMap(r => (r.bank && r.bank.commitments) || []).filter(Number.isInteger))];
+  const cs = ids.length ? await db(`neuro_commitments?select=id,what,status,due_at,source_ref&or=(source_ref.in.(${ids.map(i => 'future:' + i).join(',')})${linked.length ? ',id.in.(' + linked.join(',') + ')' : ''})`).catch(() => []) : [];
+  const shape = r => { const ln = (r.bank && r.bank.commitments) || []; const mine = cs.filter(c => c.source_ref === 'future:' + r.id || ln.includes(c.id)); const bk = r.bank || { objective: r.question, pathway: r.chosen };
+    return { id: r.id, status: r.status, objective: bk.objective || r.question, pathway: bk.pathway || r.chosen, reasoning: bk.reasoning || '', assumptions: bk.assumptions || [], milestones: bk.milestones || [], risks: bk.risks || [], review_dates: bk.review_dates || [], observations: (bk.observations || []).slice(-5), changes: (bk.changes || []).slice(-8), conflicts: bk.conflicts || [], attention: bk.attention || null,
+      progress: bk.progress || null, next_checkin: r.next_checkin, prediction: r.prediction, created_at: r.created_at, outcome: r.outcome, commitments: mine.map(c => ({ id: c.id, what: c.what, status: c.status, due_at: c.due_at })) }; };
+  const active = rows.filter(r => r.status === 'tracking').map(shape), vault = rows.filter(r => r.status !== 'tracking').map(shape);
+  return { ok: true, max: MAX_ACTIVE, active, vault, free: Math.max(0, MAX_ACTIVE - active.length) };
+}
+// Ongoing pathway monitoring (cron, once a day per user): real progress from the linked commitments, an observation
+// when something changes, and an "attention" flag Freya raises gently. No AI, no guessing.
+async function monitor({ force } = {}) {
+  const today = london().date, p = await require('./_db').getProfile();
+  if (!force && p.futures_monitored_on === today) return { skipped: true };
+  const rows = await activeRows(); let changed = 0;
+  for (const r of rows) {
+    const bk = r.bank || bankOf({ ...r, result: r.result || {} }, r.chosen, null, null);
+    const ln = (bk.commitments || []).filter(Number.isInteger);
+    const cs = await db(`neuro_commitments?select=status,due_at&or=(source_ref.eq.future:${r.id}${ln.length ? ',id.in.(' + ln.join(',') + ')' : ''})`).catch(() => []);
+    const now = Date.now(), done = cs.filter(c => c.status === 'done').length, missed = cs.filter(c => c.status === 'missed').length;
+    const overdue = cs.filter(c => c.status === 'open' && c.due_at && Date.parse(c.due_at) < now).length;
+    const prog = { done, total: cs.length, missed, overdue, pct: cs.length ? Math.round(100 * done / cs.length) : 0 };
+    const before = JSON.stringify(bk.progress || {});
+    bk.progress = prog;
+    bk.attention = missed + overdue >= 2 ? `${missed + overdue} of ${cs.length} steps missed or overdue` : missed + overdue === 1 ? 'One step has slipped' : null;
+    if (before !== JSON.stringify(prog)) { bk.observations = (bk.observations || []).concat({ at: new Date().toISOString(), text: `${done} of ${cs.length} steps done${missed ? ', ' + missed + ' missed' : ''}${overdue ? ', ' + overdue + ' overdue' : ''}` }).slice(-20); changed++; }
+    await db(`neuro_futures?id=eq.${r.id}`, { method: 'PATCH', body: { bank: bk } }).catch(() => {});
+  }
+  await setProfile('futures_monitored_on', today);
+  return { ok: true, active: rows.length, changed };
+}
+async function bankLine() {
+  const rows = await activeRows().catch(() => []);
+  if (!rows.length) return '';
+  return rows.map(r => { const b = r.bank || {}, pg = b.progress || {}; return `"${bankName(r)}" via ${r.chosen || '?'}: ${pg.total ? pg.done + '/' + pg.total + ' steps done' : 'just started'}${b.attention ? ' - ' + b.attention : ''}${(b.conflicts || []).length ? ' - possible clash with ' + b.conflicts[0].with : ''}`; }).join('; ') + ` (${rows.length}/${MAX_ACTIVE} slots)`;
 }
 const CK = ['ahead', 'on_track', 'behind', 'off_track', 'abandoned', 'achieved'];
 async function checkin(b) {
@@ -313,6 +409,7 @@ async function checkin(b) {
   if (pred && actual != null) vs = { actual, p10: pred.p10, p50: pred.p50, p90: pred.p90, position: actual < pred.p10 ? 'below the range' : actual > pred.p90 ? 'above the range' : actual >= pred.p50 ? 'upper half of the range' : 'lower half of the range' };
   await db('neuro_future_checkins', { method: 'POST', body: { future_id: row.id, status, actual_value: actual, note: clip(b.note, 600) || null, predicted: pred, weeks } });
   const done = ['achieved', 'abandoned'].includes(status);
+  try { const fr = (await db(`neuro_futures?select=bank&id=eq.${row.id}`))[0]; if (fr && fr.bank) { fr.bank.changes = (fr.bank.changes || []).concat({ at: new Date().toISOString(), what: `Check-in: ${status.replace('_', ' ')}${b.note ? ' - ' + clip(b.note, 160) : ''}` }).slice(-30); if (!done) fr.bank.review_dates = (fr.bank.review_dates || []).concat(new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)).slice(-12); await db(`neuro_futures?id=eq.${row.id}`, { method: 'PATCH', body: { bank: fr.bank } }); } } catch (e) {}
   await db(`neuro_futures?id=eq.${row.id}`, { method: 'PATCH', body: { status: done ? status : 'tracking', next_checkin: done ? null : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), outcome: clip(`${status.replace('_', ' ')}${actual != null ? ' at ' + actual : ''}${b.note ? ': ' + b.note : ''}`, 600) } });
   return { ok: true, status, weeks, vs, next_checkin: done ? null : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10) };
 }
@@ -344,10 +441,11 @@ async function dueSummary() {
 // Real-model probe (public health check, throttled): runs the exact analysis prompt + schema on a synthetic case
 // (no user data, nothing saved) and reports what happened, so a failing engine is visible.
 async function probe() {
-  const g = await gather(); const facts0 = g.facts.length;
+  const T0 = Date.now(), g = await gather(); const facts0 = g.facts.length;
   const answers = [{ q: 'Where are you with this right now?', a: 'It is just an idea, nothing started yet' }, { q: 'How much can you put aside?', a: 'About 1,000 a month from December' }];
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: `${a.q} → ${a.a}` }));
-  const r = await engine('Plan to marry my partner abroad around August 2027 while working full time', g, answers);
+  const r = await engine('Plan to marry my partner abroad around August 2027 while working full time', g, answers, { budget: 54000 - (Date.now() - T0) }); // the same budget a real build gets
   return { provider: require('./_ai').provider(), facts: facts0, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
 }
-module.exports = { quickRead, probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen };
+module.exports = { quickRead, probe, opener, sensitivity, gather, clarify, analyse, validate, save, checkin, list, get, remove, dueSummary, predicted, SOURCES, CK, _setGen, archive, bankView, monitor, bankLine, MAX_ACTIVE, conflicts };
+require('./_seamless').register('futures', (args, progress) => analyse(args, progress));

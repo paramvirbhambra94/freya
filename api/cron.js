@@ -70,6 +70,9 @@ async function commitTick() {
   try { r.review = await require('./_review').tick(claim, sendPush); } catch (e) { r.review = 'error'; }
   try { r.proactive = await require('./_proactive').tick(claim, sendPush); } catch (e) { r.proactive = 'error'; }
   try { r.tasks = await require('./_seamless').sweep(1); } catch (e) { r.tasks = 'error'; }
+  // Once a day each (self-skipping): Futures pathway monitoring and Continuous Personal Intelligence consolidation.
+  try { const m = await require('./_futures').monitor(); r.futures = m.skipped ? 'done_today' : m.changed; } catch (e) { r.futures = 'error'; }
+  try { const c = await require('./_consolidate').run(); r.consolidate = c.skipped ? 'done_today' : `${c.typed}t/${c.merged}m`; } catch (e) { r.consolidate = 'error'; }
   return r;
 }
 

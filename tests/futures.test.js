@@ -119,7 +119,7 @@ test('save + weekly check-in: prediction stored, actual compared to the range, s
 test('token: futures mode has its own persona and tool set', () => {
   const tk = require('../api/token');
   const names = tk.FUTURES_TOOLS.map(t => t.name).sort();
-  assert.deepEqual(names, ['futures_build', 'futures_checkin', 'futures_history', 'futures_lever', 'futures_prepare', 'futures_save', 'futures_slide']);
+  assert.deepEqual(names, ['futures_bank', 'futures_build', 'futures_checkin', 'futures_history', 'futures_lever', 'futures_prepare', 'futures_save', 'futures_slide']);
   const lever = tk.FUTURES_TOOLS.find(t => t.name === 'futures_lever');
   assert.deepEqual(lever.parameters.properties.lever.enum.slice().sort(), FM.LEVERS.map(l => l.key).sort());
   const p = tk.futuresPersona({ name: 'Param', futuresDue: [{ question: 'Freelance?', chosen: 'Side' }] }, 'Should I move?');
