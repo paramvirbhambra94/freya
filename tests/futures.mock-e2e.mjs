@@ -104,7 +104,7 @@ const res = []; const ok = (n, c, d) => { res.push([c ? 'PASS' : 'FAIL', n, d]);
 const shot = n => p.screenshot({ path: `${OUT}/${tag}-${n}.png` });
 await p.goto(BASE, { waitUntil: 'load' }); await p.waitForTimeout(1800);
 const navOrder = await p.$$eval('#n-nav button', b => b.map(x => x.dataset.page));
-ok('nav: Futures has the centre slot, Settings only via gear', JSON.stringify(navOrder) === JSON.stringify(['home', 'chat', 'futures', 'life', 'vault']) && await p.isVisible('#n-settings'), navOrder);
+ok('nav: Home | Freya | Futures | LAS | Life | Vault, Settings only via gear', JSON.stringify(navOrder) === JSON.stringify(['home', 'chat', 'futures', 'las', 'life', 'vault']) && await p.isVisible('#n-settings'), navOrder);
 ok('home: Futures CTA shown', await p.isVisible('#nx-futures'));
 await p.click('#n-nav [data-page="futures"]'); await p.waitForTimeout(400);
 ok('entrance: Cerebro canvas drawing', await p.evaluate(() => { const c = document.getElementById('fx-canvas'); return !!c && c.width > 0; }));

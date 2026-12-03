@@ -238,8 +238,10 @@ async function engine(question, g, answers, opt = {}) {
   // callers (no phase) try both inside one budget.
   const phase = opt.phase || 'both';
   let v = null, quick = false;
-  if (phase !== 'brief') v = await run('', { timeout: Math.max(15000, Math.min(52000, phase === 'full' ? budget - 2000 : budget - 13000)), reason: 'low', maxTokens: 16000 });
-  if (!v && phase === 'full') return { v: null, quick: false, errs, ms: Date.now() - t0 };
+  // 'slim' = the compact analysis as the first try (fits one 60s run: ~40s measured on production); full stays for 'both'
+  if (phase === 'slim') v = await run(BRIEF, { timeout: Math.max(15000, Math.min(52000, budget - 2000)), reason: 'low', maxTokens: 8000 });
+  else if (phase !== 'brief') v = await run('', { timeout: Math.max(15000, Math.min(52000, phase === 'full' ? budget - 2000 : budget - 13000)), reason: 'low', maxTokens: 16000 });
+  if (!v && (phase === 'full' || phase === 'slim')) return { v: null, quick: false, errs, ms: Date.now() - t0 };
   const left = deadline - Date.now();
   if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(phase === 'brief' ? 50000 : 30000, left - 2000), reason: 'low', maxTokens: 8000 });
   if (!v) { quick = true; v = validate(quickRead(question, answers, g.facts), g.facts); }
@@ -256,11 +258,11 @@ async function analyse(b, progress, task) {
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: clip(`${a.q} → ${a.a}`, 360) }));
   // The engine NEVER sends him back to questions (that was the loop): full analysis, then a brief one, then a quick read
   // built only from what he and his data said. Every path ends in a presentation.
-  const phase = task ? ((task.attempts || 0) < 1 ? 'full' : 'brief') : 'both'; // task row as claimed: attempts before this run
+  const phase = task ? ((task.attempts || 0) < 1 ? 'slim' : 'brief') : 'both'; // task row as claimed: attempts before this run
   const { v, quick, errs } = await engine(question, g, answers, { budget: 54000 - (Date.now() - T0), phase });
   if (!v) { // full model ran out of time: hand over to the brief model in a fresh run (real, bounded retry)
     if (errs.length) console.warn('futures engine (full):', errs.join(' | '));
-    await step('The full model needed longer; switching to the faster model', 55);
+    await step('The analysis needed longer; trying once more', 55);
     throw new Error('full_model_timeout');
   }
   if (await step(`Simulating ${v.routes.length} routes`, 80) === false) return { ok: false, cancelled: true };
@@ -457,7 +459,7 @@ async function probe() {
   answers.forEach(a => g.facts.push({ id: 'F' + (g.facts.length + 1), source: 'answers', text: `${a.q} → ${a.a}` }));
   // the same path a real background build takes: full model in one 60s run, then (if needed) the brief model in a fresh one
   const Q = 'Plan to marry my partner abroad around August 2027 while working full time';
-  let r = await engine(Q, g, answers, { budget: 54000 - (Date.now() - T0), phase: 'full' }), phases = [{ phase: 'full', ok: !!r.v, ms: r.ms }];
+  let r = await engine(Q, g, answers, { budget: 54000 - (Date.now() - T0), phase: 'slim' }), phases = [{ phase: 'slim', ok: !!r.v, ms: r.ms }];
   if (!r.v) { const r2 = await engine(Q, g, answers, { budget: 52000, phase: 'brief' }); phases.push({ phase: 'brief', ok: !r2.quick, ms: r2.ms }); r = { ...r2, errs: r.errs.concat(r2.errs), ms: r.ms + r2.ms }; }
   return { provider: require('./_ai').provider(), facts: facts0, phases, ok: r.v.routes.length > 0, routes: r.v.routes.length, quick: r.quick, ms: r.ms, errors: r.errs };
 }

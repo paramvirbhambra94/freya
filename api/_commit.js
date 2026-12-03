@@ -118,7 +118,7 @@ function confirmLine(c) {
 function view(c) {
   if (!c) return null;
   const overdue = c.status === 'open' && c.due_at && Date.parse(c.due_at) < Date.now();
-  return { id: c.id, what: c.what, who: c.who, due_at: c.due_at, all_day: c.all_day, due_label: c.due_at ? ukShort(c.due_at, c.tz, c.all_day) : null, status: c.status, overdue: !!overdue, source: c.source, quote: c.quote, note: c.note, done_at: c.done_at, created_at: c.created_at, why: c.why };
+  return { id: c.id, what: c.what, who: c.who, due_at: c.due_at, all_day: c.all_day, due_label: c.due_at ? ukShort(c.due_at, c.tz, c.all_day) : null, status: c.status, overdue: !!overdue, source: c.source, source_ref: c.source_ref || null, quote: c.quote, note: c.note, done_at: c.done_at, created_at: c.created_at, why: c.why };
 }
 async function list(b = {}) {
   const since = new Date(Date.now() - 14 * 864e5).toISOString();

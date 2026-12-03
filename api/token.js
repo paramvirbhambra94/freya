@@ -146,7 +146,8 @@ ${ctx.areas ? '- ' + ctx.areas + ' You run these areas for him: lead with a usef
 - FAST vs DEEP: answer everyday things instantly from what you already know (no tool needed). Use the deep tools only when the question needs them: Futures for a real decision, the learning tools for a course; never make him wait for something you can say now.${ctx.knowledge ? `
 - WHAT YOU KNOW ABOUT HIM (typed, most reliable first; he can correct or delete any of it in Vault): ` + ctx.knowledge.split('\n').join(' | ') + `
   Use it naturally to save him repeating himself; never ask what is already here. "Confirmed" and "they said" are facts from him; "observed" and "pattern" are tentative: phrase them as "it looks like…", never as certainty, and drop one if he disagrees (note_observation with the correction).` : ''}${ctx.futuresBank ? `
-- FUTURES BANK (what he is working towards): ${ctx.futuresBank}. Bring one up only when it is relevant, or when a step has slipped: gently, once.` : ''}`;
+- FUTURES BANK (what he is working towards): ${ctx.futuresBank}. Bring one up only when it is relevant, or when a step has slipped: gently, once.` : ''}
+- LAS (learning): ${ctx.las ? ctx.las + '. If a review is due, offer it once, briefly, at a natural moment.' : 'no courses yet.'} When he wants to learn something, use las_create; teach only from the course's sources and say when something is general knowledge. Never invent citations, quotes or statistics; never recite Quran or hadith text from memory.`;
   return b;
 }
 
@@ -293,12 +294,15 @@ const LIFE_TOOLS = [
   { name: 'propose_action', description: 'Prepare an email or message for HIS approval. Nothing is sent until he taps Approve on the card. kind email_send needs to/subject/body; kind message needs text and channel (whatsapp or sms), optional phone and to_name.', parameters: OBJ({ kind: { type: 'STRING', enum: ['email_send', 'message'] }, to: STR('email address (email only)'), subject: STR('email subject'), body: STR('email body'), channel: { type: 'STRING', enum: ['whatsapp', 'sms'] }, phone: STR('phone number with country code, if known'), to_name: STR('who it is for'), text: STR('message text'), why: STR('one line on why') }, ['kind']) },
   { name: 'set_mode', description: 'Switch his NEURO mode.', parameters: OBJ({ mode: { type: 'STRING', enum: ['available', 'focus', 'private', 'standby', 'emergency', 'sleep'] }, minutes: { type: 'NUMBER', description: 'how long; default per mode' } }, ['mode']) },
   { name: 'start_guest_session', description: 'Only when Eesah himself asks you to talk with someone else. Shows a confirmation on his screen; the guest chat knows nothing private about him.', parameters: OBJ({ name: STR('guest name if given'), minutes: { type: 'NUMBER' } }, []) },
-  { name: 'open_screen', description: 'Take him to a NEURO screen.', parameters: OBJ({ screen: { type: 'STRING', enum: ['home', 'chat', 'life', 'settings', 'physical', 'finance', 'mind', 'islamic', 'connect', 'work', 'vault', 'learned', 'futures', 'approvals'] } }, ['screen']) },
+  { name: 'open_screen', description: 'Take him to a NEURO screen.', parameters: OBJ({ screen: { type: 'STRING', enum: ['home', 'chat', 'life', 'settings', 'physical', 'finance', 'mind', 'islamic', 'connect', 'work', 'vault', 'learned', 'futures', 'las', 'approvals'] } }, ['screen']) },
   { name: 'life_area', description: "Your current plan for one life area (what matters today, what you already did, what you propose), built from his records with sleep, commitments, calendar, money and Futures shared across areas. Use before coaching him on an area, then lead with the most useful step.", parameters: OBJ({ area: { type: 'STRING', enum: ['physical', 'finance', 'work', 'connect', 'mind', 'vault'] } }, ['area']) },
   { name: 'ease_training', description: "Routine, yours to do: swap today's training for a lighter session (e.g. after a short night or when he is run down), or put the original back with undo true. Tell him in one line what you changed and that he can undo it.", parameters: OBJ({ focus: STR('the lighter session, e.g. "Recovery walk + mobility"'), minutes: { type: 'NUMBER', description: '10-60' }, reason: STR('short reason, from his data'), undo: BOOL('put the original session back') }, []) },
   { name: 'life_trajectory', description: 'Vault: his trajectory (moving up, holding steady or room to grow), last 7 days vs the 7 before, from his real records, with good and bad evidence.', parameters: OBJ({}, []) },
   { name: 'trainer_plan', description: 'His current personal-training week (and recent workouts). Set make_new true to build a fresh plan (optionally with his request).', parameters: OBJ({ make_new: BOOL('build a new plan'), request: STR('what he wants from the plan') }, []) },
   { name: 'log_workout', description: 'Log a workout he did (or skipped).', parameters: OBJ({ focus: STR('what he trained'), done: BOOL('true if done'), note: STR('short note') }, ['focus']) },
+  { name: 'las_create', description: 'LAS: research and build a personalised course (syllabus, lessons, quizzes, spaced reviews) from real sources. Runs in the background; you get a cue when ready. Use once you know what they want to learn and why (ask at most 2 short questions; skip any you already know).', parameters: OBJ({ topic: STR('what they want to learn'), goal: STR('why / what they want to be able to do'), level: { type: 'STRING', enum: ['beginner', 'intermediate', 'advanced'] }, minutes: { type: 'NUMBER', description: 'minutes per day' }, style: STR('how they like to learn, if known'), mode: { type: 'STRING', enum: ['teaching', 'research'], description: 'research = a source-led deep dive; teaching = a taught course (default)' } }, ['topic']) },
+  { name: 'las_status', description: 'LAS: their courses, progress and which spaced reviews are due.', parameters: OBJ({}, []) },
+  { name: 'las_open', description: 'LAS: open a course on screen (or the next due review).', parameters: OBJ({ course: STR('part of the course name'), reviews: { type: 'BOOLEAN', description: 'open the next due review instead' } }, []) },
   { name: 'note_observation', description: 'With learning switched on only: record one gentle, evidence-backed pattern about him (not a diagnosis). He can see, edit and delete it.', parameters: OBJ({ domain: { type: 'STRING', enum: ['mood', 'stress', 'confidence', 'communication', 'sleep', 'self_worth', 'routine', 'other'] }, text: STR('the pattern, max 25 words'), evidence: STR('what he said that supports it'), confidence: { type: 'STRING', enum: ['low', 'medium', 'high'] } }, ['domain', 'text', 'evidence']) },
 
   { name: 'recall_conversations', description: "Search everything he and you have said in past conversations (voice, typed and live camera). Use when he asks what he said or what you discussed about something, or refers back to a past conversation you don't have in front of you.", parameters: OBJ({ query: STR('Keywords for what to find, e.g. "desk office room"'), days: { type: 'NUMBER', description: 'How far back to look in days (default 30, max 365).' } }, ['query']) },
@@ -368,7 +372,7 @@ async function loadContext(T) {
       db(`calendar_events?select=id,summary&debrief_status=eq.offered&end_at=gte.${new Date(Date.now() - 12 * 36e5).toISOString()}&end_at=lte.${new Date().toISOString()}`).catch(() => []),
       db('meeting_notes?select=summary&order=created_at.desc&limit=3').catch(() => [])
     ])).catch(() => null).then(mark('google'));
-    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments, sleepLast, noticed, areas, knowledge, futuresBank] = await Promise.all([
+    const [profile, memories, answers, life, subs, mon, phone, sections, convo, goog, commitments, sleepLast, noticed, areas, knowledge, futuresBank, las] = await Promise.all([
       pP.then(mark('profile')),
       db('memories?select=category,content&order=created_at.desc&limit=60'),
       db('onboarding_answers?select=topic,question,answer&order=created_at.asc&limit=200'),
@@ -384,9 +388,10 @@ async function loadContext(T) {
       require('./_proactive').contextLine().catch(() => ''),
       require('./_areas').contextLine().catch(() => ''),
       require('./_consolidate').contextLine().catch(() => ''),
-      require('./_futures').bankLine().catch(() => '')
+      require('./_futures').bankLine().catch(() => ''),
+      require('./_las').contextLine().catch(() => '')
     ]);
-    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments, sleepLast, noticed, areas, knowledge, futuresBank };
+    const ctx = { memory: true, profile, memories, answers, life, pushOn: subs.length > 0, moneyConfigured: M.configured(), phone, sections, convo, commitments, sleepLast, noticed, areas, knowledge, futuresBank, las };
     if (mon) { ctx.money = mon.money; ctx.patterns = mon.patterns; }
     if (goog && life && life.google && life.google.connected) { ctx.calendar = goog[0]; ctx.pendingDebriefs = goog[1]; ctx.recentNotes = goog[2]; }
     return ctx;

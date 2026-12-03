@@ -54,7 +54,7 @@
     setPage(p);
   }
   function setPage(p) {
-    if (!['home', 'chat', 'futures', 'life', 'vault', 'settings'].includes(p)) p = 'home';
+    if (!['home', 'chat', 'futures', 'las', 'life', 'vault', 'settings'].includes(p)) p = 'home';
     page = p; body.dataset.neuroPage = p; closeSheet(true);
     document.querySelectorAll('#n-nav button').forEach(b => b.dataset.page === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     $('textbar').hidden = p !== 'chat';
@@ -71,6 +71,7 @@
     if (page === 'home') return renderHome();
     if (page === 'chat') return renderChat();
     if (page === 'futures') return window.freyaFutures ? freyaFutures.render(root) : (root.innerHTML = '<p class="nx-empty">Futures is loading…</p>');
+    if (page === 'las') return window.freyaLAS ? freyaLAS.render(root) : (root.innerHTML = '<p class="nx-empty">LAS is loading…</p>');
     if (page === 'life') return renderLife();
     if (page === 'vault') return renderVault();
     if (page === 'settings') return renderSettings();
@@ -258,9 +259,32 @@
     ['connect', '◎', 'Connect', 'Communication coach'],
     ['work', '▤', 'Work', 'Today · decisions · focus']
   ]; // Vault lives in the bottom bar only (no duplicate tile here)
+  // Unified Life: Freya's one read across every area, one accountability list (commitments, Futures steps, LAS
+  // reviews), then the spaces. Same data the areas already share; no new dashboard.
   function renderLife() {
-    root.innerHTML = `<section class="nx-spaces">${SPACES().map(s => `<button data-space="${s[0]}"><i>${s[1]}</i><strong>${esc(s[2])}</strong><small>${esc(s[3])}</small></button>`).join('')}</section>`;
+    root.innerHTML = `<section class="lf-read" aria-live="polite"><p class="nx-fp-k"><i aria-hidden="true"></i>Freya · across your life</p><div id="lf-areas"><p class="nx-fp-line nx-shimmer">Looking across your life…</p></div></section>
+      <section class="lf-acc"><div class="lf-h"><h3>Accountability</h3><button class="link sm" id="lf-talk">Talk it through</button></div><div id="lf-accl"><p class="nx-load">Loading…</p></div></section>
+      <section class="lf-sp"><h3 class="lf-h3">Spaces</h3><div class="nx-spaces">${SPACES().map(s => `<button data-space="${s[0]}"><i>${s[1]}</i><strong>${esc(s[2])}</strong><small>${esc(s[3])}</small></button>`).join('')}</div></section>`;
     root.querySelectorAll('[data-space]').forEach(b => b.onclick = () => openSpace(b.dataset.space));
+    $('lf-talk').onclick = () => window.freyaCue && freyaCue('They opened Life and want to go through what they are accountable for. Walk through the most important one or two items first (overdue, then today), ask how each is going, and record outcomes with the commitment tools. Keep it short.');
+    loadLife();
+  }
+  async function loadLife() {
+    try {
+      const d = await api('neuro=life'); if (page !== 'life') return;
+      const names = Object.fromEntries(SPACES().map(x => [x[0], [x[1], x[2]]]));
+      const ar = Object.entries(d.areas || {}).filter(([k]) => names[k] || k === 'mind');
+      $('lf-areas').innerHTML = ar.length ? `<ul class="lf-areas">${ar.map(([k, v]) => `<li><button data-la="${esc(k)}"><i aria-hidden="true">${esc((names[k] || ['◈'])[0])}</i><span><strong>${esc((names[k] || [k])[1])}</strong><small>${esc(v.line || '')}</small></span><b aria-hidden="true">›</b></button></li>`).join('')}</ul>` : '<p class="nx-small">Freya is still getting to know your days. Talk to her and this fills in.</p>';
+      $('lf-areas').querySelectorAll('[data-la]').forEach(b => b.onclick = () => openSpace(b.dataset.la));
+      const rows = [];
+      (d.futures || []).filter(f => f.attention).forEach(f => rows.push(`<li class="lf-f"><span><strong>${esc(f.objective)}</strong><small>Futures · ${esc(f.attention)}</small></span><button class="ghost sm" data-lf="1">Open</button></li>`));
+      (d.reviews || []).forEach(r => rows.push(`<li class="lf-l"><span><strong>Review: ${esc(r.lesson)}</strong><small>LAS · ${esc(r.topic)} · last ${r.last_score}%</small></span><button class="ghost sm" data-lr="${esc(r.program_id)}|${esc(r.lesson_id)}">Start</button></li>`));
+      (d.accountability || []).forEach(c => rows.push(`<li class="${c.overdue ? 'od' : ''}"><span><strong>${esc(c.what)}</strong><small>${esc(c.from)}${c.due_label ? ' · ' + esc(c.due_label) : ''}${c.overdue ? ' · overdue' : ''}</small></span><span class="lf-btns"><button class="ghost sm" data-cs="${c.id}" data-st="done" aria-label="Done: ${esc(c.what)}">Done</button><button class="link sm" data-cs="${c.id}" data-st="missed">Missed</button></span></li>`));
+      $('lf-accl').innerHTML = rows.length ? `<ul class="lf-list">${rows.join('')}</ul>` : '<p class="nx-empty">Nothing open. Anything you commit to with Freya shows up here.</p>';
+      $('lf-accl').querySelectorAll('[data-cs]').forEach(b => b.onclick = async () => { b.disabled = true; try { await act('commit_update', { id: +b.dataset.cs, status: b.dataset.st }); say(b.dataset.st === 'done' ? 'Kept ✓' : 'Noted'); loadLife(); } catch (e) { say(e.message); b.disabled = false; } });
+      $('lf-accl').querySelectorAll('[data-lr]').forEach(b => b.onclick = () => { const [p, l] = b.dataset.lr.split('|'); window.freyaLAS && freyaLAS.openReview(p, l); });
+      $('lf-accl').querySelectorAll('[data-lf]').forEach(b => b.onclick = () => setPage('futures'));
+    } catch (e) { const el = $('lf-areas'); if (el) el.innerHTML = `<p class="nx-empty">${esc(e.message)}</p>`; const a = $('lf-accl'); if (a) a.innerHTML = ''; }
   }
   const openSec = k => { closeSheet(); if (window.freyaSections) freyaSections.open(k); };
   function openSpace(k) {
@@ -856,7 +880,7 @@
   $('nx-sheet-back').onclick = () => closeSheet();
 
   // ---------------- screen awareness: Freya always knows what he is looking at ----------------
-  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (your trajectory, what Freya learned, action ledger)', settings: 'Settings' };
+  const LABELS = { home: 'Home (briefing, priorities, Futures shortcut)', futures: 'Futures', las: 'LAS (learning: courses, lessons, reviews)', chat: 'Freya conversation', life: 'Life spaces', vault: 'Vault (your trajectory, what Freya learned, action ledger)', settings: 'Settings' };
   function visibleScreen() {
     const open = id => { const e = $(id); return e && !e.hidden ? e : null; };
     let e;
@@ -866,6 +890,7 @@
     if ((e = open('nx-sheet'))) return { label: ($('nx-sheet-title').textContent || 'panel') + (sheetKey ? ' space' : ''), el: $('nx-sheet-body') };
     if ((e = open('card'))) return { label: 'Card on screen', el: e };
     if (page === 'futures' && window.freyaFutures) return freyaFutures.screen();
+    if (page === 'las' && window.freyaLAS) return freyaLAS.screen();
     return { label: LABELS[page] || page, el: root };
   }
   window.freyaScreenCtx = () => {

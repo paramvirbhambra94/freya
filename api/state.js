@@ -23,6 +23,13 @@ module.exports = withUser(async (req, res) => {
           finance: NEURO.finance, contacts: NEURO.contacts, sleep: NEURO.sleepList, salah_times: () => NEURO.salahTimes(q),
           actions: () => AUTH.list({ status: q.status }),
           commitments: () => COMMIT.list(q), area: () => require('./_areas').brief(String(q.k || '')), reviews: () => REVIEW.list(), review: () => REVIEW.build({}),
+          las: () => require('./_las').list(), las_program: () => require('./_las').get(String(q.id || '')),
+          life: async () => { // Unified Life: one Freya-led read across every area + one accountability list
+            const [areas, cm, due, bank] = await Promise.all([require('./_areas').all().catch(() => ({})), COMMIT.list({}).catch(() => ({ open: [] })), require('./_las').due().catch(() => []), require('./_futures').bankView().catch(() => ({ active: [] }))]);
+            const fut = Object.fromEntries((bank.active || []).map(f => [f.id, f.objective]));
+            const acc = (cm.open || []).slice(0, 12).map(c => ({ id: c.id, what: c.what, due_label: c.due_label, overdue: c.overdue, from: /^future:/.test(c.source_ref || '') ? 'Futures: ' + (fut[String(c.source_ref).slice(7)] || 'a saved future') : 'Commitment' }));
+            return { areas, accountability: acc, reviews: due.slice(0, 5), futures: (bank.active || []).map(f => ({ id: f.id, objective: f.objective, progress: f.progress, attention: f.attention })) };
+          },
           task: () => SX.get(String(q.id || '')), tasks: () => SX.list({ kind: q.kind, active: q.active === '1' }), voice_stats: SX.voiceStats
         }[q.neuro];
         if (!G) return res.status(400).json({ error: 'Unknown view' });
@@ -41,6 +48,12 @@ module.exports = withUser(async (req, res) => {
     switch (b.action) {
       case 'sx_task_start': return res.status(200).json(await SX.start({ kind: b.kind, args: b.args, dedupe: b.dedupe, run: !!b.run }));
       case 'sx_task_run': return res.status(200).json(await SX.runTask(String(b.id || '')).then(t => t && { id: t.id, status: t.status, progress: t.progress, result: t.status === 'done' ? t.result : null, error: t.error || null }));
+      case 'las_start': { const t = String(b.topic || '').slice(0, 200).trim(); if (t.length < 2) return res.status(400).json({ error: 'What would you like to learn?' });
+        return res.status(200).json(await SX.start({ kind: 'las_build', args: { topic: t, goal: b.goal, level: b.level, minutes: b.minutes, style: b.style, mode: b.mode }, dedupe: 'las:' + t.toLowerCase() })); }
+      case 'las_lesson': return res.status(200).json(await SX.start({ kind: 'las_lesson', args: { program_id: b.program_id, lesson_id: b.lesson_id }, dedupe: 'lesson:' + b.program_id + ':' + b.lesson_id }));
+      case 'las_quiz': return res.status(200).json(await require('./_las').submitQuiz(b));
+      case 'las_note': return res.status(200).json(await require('./_las').note(b));
+      case 'las_archive': return res.status(200).json(await require('./_las').archive(b));
       case 'sx_task_cancel': return res.status(200).json(await SX.cancel(String(b.id || '')));
       case 'sx_doc_read': return res.status(200).json(await SX.docRead(b));
       case 'sx_voice_metric': return res.status(200).json(await SX.voiceMetric(b.samples));

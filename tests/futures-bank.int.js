@@ -8,7 +8,7 @@ const A = { uid: 'a1500000-0000-4000-8000-0000000000a1', owner: false, role: 'te
 const B = { uid: 'a1500000-0000-4000-8000-0000000000a0', owner: false, role: 'tester', name: 'Isl off Tester', first: 'Isl' };
 const route = (n, extra = {}) => ({ name: n, summary: n + ' summary', risk: 40, reward: 60, time_label: '6 months', months_to_result: 6, demands: ['10 hours a week'], hours_per_week: 10, savings_per_month: 200, p_success: 0.6, success_value: 100, fail_value: 10, volatility: 0.3, p_basis: 'basis', likely: 'l', upside: 'u', downside: n + ' could stall', say: 's', claims: [{ text: 'Assumes steady income', kind: 'assumption', confidence: 'medium', would_change: 'x', sources: [] }], ...extra });
 let gens = 0, stepN = 0; const RUN = Date.now().toString(36);
-F._setGen(async (parts, schema) => { gens++; const t = parts[0].text || ''; if (globalThis.__SLOWFULL && !/BRIEF MODE/.test(t)) throw new Error('timeout');
+F._setGen(async (parts, schema) => { gens++; const t = parts[0].text || ''; if (globalThis.__SLOWFULL && globalThis.__SLOWFULL-- > 0) throw new Error('timeout');
   if (/REAL clashes/.test(t)) return { conflicts: /Save for a house/.test(t) && /Travel/.test(t) ? [{ with: 'Save for a house deposit by 2028', issue: 'Both need the same £200 a month', suggestion: 'Split savings or stagger them' }] : [] };
   return { routes: [route('Route A'), route('Route B')], verdict: { route: 'Route A', why: 'Strongest on your data', steps: ['First step ' + RUN + ' ' + (++stepN), 'Second step ' + RUN + ' ' + stepN, 'Third step ' + RUN + ' ' + stepN], confidence: 'medium' }, defaults: { hours_per_week: 10, savings_per_month: 200, timeline_months: 12, risk_appetite: 50 }, metric: { label: 'Progress', unit: 'pts' }, scanned: [], narration: {}, missing: [] }; });
 (async () => {
@@ -36,13 +36,13 @@ F._setGen(async (parts, schema) => { gens++; const t = parts[0].text || ''; if (
     const t2 = await SX.start({ kind: 'futures', args: { question: 'x' }, dedupe: 'fut-' + run });
     ok(t2.id === t.id && t2.deduped, 'duplicate build request returns the same task');
     // full model times out -> the task hands over to the brief model in a fresh run (bounded), never fails outright
-    globalThis.__SLOWFULL = true;
+    globalThis.__SLOWFULL = 1;
     const tb = await SX.start({ kind: 'futures', args: { question: 'Should I move to Leeds ' + run }, dedupe: 'futb-' + run });
     const h1 = await SX.runTask(tb.id);
-    ok(h1.status === 'queued' && /full_model_timeout/.test(h1.error || '') && /faster model/.test((h1.progress || {}).step || ''), 'full-model timeout re-queues with real progress note', JSON.stringify([h1.status, h1.error, h1.progress]));
+    ok(h1.status === 'queued' && /full_model_timeout/.test(h1.error || '') && /trying once more/.test((h1.progress || {}).step || ''), 'full-model timeout re-queues with real progress note', JSON.stringify([h1.status, h1.error, h1.progress]));
     const h2 = await SX.runTask(tb.id);
     ok(h2.status === 'done' && h2.result.routes.length === 2 && !h2.result.quick, 'second run uses the brief model and completes', h2.status);
-    globalThis.__SLOWFULL = false;
+    globalThis.__SLOWFULL = 0;
     const sw = await D.db(`neuro_tasks?select=id&kind=eq.futures&status=eq.queued`); 
 
     const done = await SX.runTask(t.id);

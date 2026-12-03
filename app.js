@@ -308,6 +308,7 @@ async function handleTool(f) {
   try {
     // ---- NEURO tools ----
     const NX = window.freyaNeuro;
+    if (/^las_/.test(f.name)) return window.freyaLAS ? await freyaLAS.tool(f.name, a) : 'LAS is not available on this screen.';
     if (/^futures_/.test(f.name)) return window.freyaFutures ? await freyaFutures.tool(f.name, a) : 'Futures is not available on this screen.';
     if (f.name === 'run_futures') { const q = String(a.question || '').slice(0, 600); if (!window.freyaFutures) return 'Futures unavailable here.'; futuresHandoff = q; setTimeout(() => { if (futuresHandoff === q) doFuturesHandoff(); }, 6000); return 'Opening the Futures section now and switching to Futures mode, where you will continue as his strategist. Say nothing more now.'; }
     if (f.name === 'propose_action') {
