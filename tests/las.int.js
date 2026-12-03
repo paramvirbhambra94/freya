@@ -10,7 +10,7 @@ LAS._setFetch(async u => { urls.push(u);
   if (/list=search/.test(u)) return J({ query: { search: [{ title: 'Compound interest' }, { title: 'Interest rate' }] } });
   if (/page\/summary\/Compound_interest/.test(u)) return J({ type: 'standard', title: 'Compound interest', extract: 'Compound interest is interest accumulated from a principal sum and previously accumulated interest.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Compound_interest' } } });
   if (/page\/summary\/Interest_rate/.test(u)) return J({ type: 'standard', title: 'Interest rate', extract: 'An interest rate is the amount of interest due per period.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Interest_rate' } } });
-  if (/crossref/.test(u)) return J({ message: { items: [{ DOI: '10.1000/xyz123', title: ['Financial literacy and saving'], author: [{ family: 'Lusardi' }, { family: 'Mitchell' }], issued: { 'date-parts': [[2014]] }, abstract: '<jats:p>We study financial literacy.</jats:p>', 'container-title': ['Journal of Economic Literature'] }] } });
+  if (/crossref/.test(u)) return J({ message: { items: [{ DOI: '10.1000/xyz123', title: ['Financial literacy and saving'], author: [{ family: 'Lusardi' }, { family: 'Mitchell' }], issued: { 'date-parts': [[2014]] }, abstract: '<jats:p>We study financial literacy and how people understand compound interest.</jats:p>', 'container-title': ['Journal of Economic Literature'] }] } });
   return { ok: false, status: 404, json: async () => ({}) };
 });
 const prompts = [];

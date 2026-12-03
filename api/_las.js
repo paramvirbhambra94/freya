@@ -27,8 +27,13 @@ async function wikipedia(q, n = 4) {
   return out.filter(x => x && x.extract && x.type !== 'disambiguation').map(x => ({ type: 'encyclopedia', title: x.title, publisher: 'Wikipedia', url: (x.content_urls && x.content_urls.desktop && x.content_urls.desktop.page) || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title), excerpt: clip(x.extract, 900) }));
 }
 async function crossref(q, n = 3) {
-  const j = await getJSON(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${n + 3}&select=DOI,title,author,issued,abstract,container-title,type&filter=has-abstract:true`);
-  return ((j.message || {}).items || []).filter(w => w.DOI && w.title && w.title[0] && w.abstract).slice(0, n).map(w => {
+  const j = await getJSON(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${n + 7}&select=DOI,title,author,issued,abstract,container-title,type&filter=has-abstract:true`);
+  // relevance guard: every significant word of the topic (stem match) must appear in the title, or the whole topic phrase in the abstract
+  const toks = String(q).toLowerCase().split(/[^a-z\u00c0-\uffff0-9]+/).filter(x => x && !/\d/.test(x)), phrase = toks.join(' ');
+  const words = toks.filter(x => x.length > 3).map(x => x.slice(0, Math.max(4, x.length - 2)));
+  const rel = w => { const ti = strip(w.title[0]).toLowerCase(), ab = strip(w.abstract).toLowerCase();
+    return (phrase.length > 3 && (ti.includes(phrase) || ab.includes(phrase))) || ((words.length === 1 || words.length >= 3) && words.every(x => ti.includes(x))); };
+  return ((j.message || {}).items || []).filter(w => w.DOI && w.title && w.title[0] && w.abstract && rel(w)).slice(0, n).map(w => {
     const au = (w.author || []).filter(a => a.family).slice(0, 3).map(a => a.family).join(', ') + ((w.author || []).length > 3 ? ' et al.' : '');
     const y = (((w.issued || {})['date-parts'] || [[]])[0] || [])[0];
     return { type: 'scholarly', title: clip(strip(w.title[0]), 200), authors: au || null, year: y || null, publisher: clip((w['container-title'] || [])[0] || '', 120) || null, url: 'https://doi.org/' + w.DOI, doi: w.DOI, excerpt: clip(strip(w.abstract).replace(/^abstract\s*/i, ''), 900) };
