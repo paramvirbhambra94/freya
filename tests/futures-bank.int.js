@@ -96,6 +96,7 @@ F._setGen(async (parts, schema) => { gens++; const t = parts[0].text || ''; if (
     // ---- consolidation
     for (const c of (await D.db(`neuro_commitments?select=id&source_ref=eq.future:${ids[1]}&order=id.asc&limit=2`))) await D.db(`neuro_commitments?id=eq.${c.id}`, { method: 'PATCH', body: { status: 'done', done_at: new Date().toISOString() } });
     await D.db('neuro_observations?source=eq.test-consolidate', { method: 'DELETE' }).catch(() => {});
+    await D.db(`neuro_observations?text=like.${encodeURIComponent('Works best early in the morning *')}`, { method: 'DELETE' }).catch(() => {}); // leftovers from earlier runs
     for (let i = 0; i < 2; i++) await D.db('neuro_observations', { method: 'POST', body: { domain: 'routine', text: 'Works best early in the morning ' + run, confidence: i ? 'medium' : 'low', source: 'your conversations with Freya' } });
     const cr = await C.run({ force: true });
     const ob = await D.db(`neuro_observations?select=id,kind,seen,confidence&text=eq.${encodeURIComponent('Works best early in the morning ' + run)}`);

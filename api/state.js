@@ -52,6 +52,9 @@ module.exports = withUser(async (req, res) => {
       case 'sx_task_start': return res.status(200).json(await SX.start({ kind: b.kind, args: b.args, dedupe: b.dedupe, run: !!b.run }));
       case 'sx_task_run': return res.status(200).json(await SX.runTask(String(b.id || '')).then(t => t && { id: t.id, status: t.status, progress: t.progress, result: t.status === 'done' ? t.result : null, error: t.error || null }));
       case 'las_start': { const t = String(b.topic || '').slice(0, 200).trim(); if (t.length < 2) return res.status(400).json({ error: 'What would you like to learn?' });
+        // API cost control: at most 5 new course builds per account per day (lessons are cached once written).
+        const since = new Date(Date.now() - 864e5).toISOString(), recent = await db(`neuro_tasks?select=id,dedupe&kind=eq.las_build&created_at=gte.${since}`).catch(() => []);
+        if (recent.length >= 5 && !recent.some(r => r.dedupe === 'las:' + t.toLowerCase())) return res.status(429).json({ error: "That's five new courses today. Carry on with one you have, and I can build more tomorrow." });
         return res.status(200).json(await SX.start({ kind: 'las_build', args: { topic: t, goal: b.goal, level: b.level, minutes: b.minutes, style: b.style, mode: b.mode }, dedupe: 'las:' + t.toLowerCase() })); }
       case 'las_lesson': return res.status(200).json(await SX.start({ kind: 'las_lesson', args: { program_id: b.program_id, lesson_id: b.lesson_id }, dedupe: 'lesson:' + b.program_id + ':' + b.lesson_id }));
       case 'nudge_level': { if (!['fewer', 'normal', 'more'].includes(b.level)) return res.status(400).json({ error: 'bad_level' }); await setProfile('nudge_level', b.level); return res.status(200).json({ ok: true, level: b.level }); }
