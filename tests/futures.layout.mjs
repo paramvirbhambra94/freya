@@ -137,7 +137,7 @@ async function audit(name) {
     const bar = document.getElementById('appbar'), nav = document.getElementById('n-nav');
     const fixed = [bar, nav, document.getElementById('textbar'), document.getElementById('nx-listen')].filter(vis);
     const known = ['captions', 'fx-sheet', 'appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
-    [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.classList.contains('fx-ctl') || e.closest('.fx-ctl') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
+    [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.classList.contains('fx-ctl') || (e.classList.contains('ls-neural') && cs.pointerEvents === 'none' && e.getAttribute('aria-hidden') === 'true') || e.closest('.fx-ctl') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
     if (!sheetOpen) {
       const bb = box(bar); if (bb.top < 0) out.push('appbar above viewport');
       // children of app bar must not overlap each other
