@@ -1649,3 +1649,9 @@ main :is(p,li,small):not(#pz *){line-height:1.45}
 #nx-sheet .danger{color:#ff8f7a;border-color:#ff8f7a66}
 .tm-bulk{position:sticky;bottom:0;padding:10px 0 4px;background:linear-gradient(transparent,var(--bg) 30%)}.tm-bulk button{width:100%;min-height:44px}
 .tm-confirm{border:1px solid #ff8f7a66;border-radius:14px;padding:12px;margin:10px 0;display:grid;gap:8px}.tm-confirm input{min-height:44px}
+
+/* Tester Management settings navigation: match surrounding cards, not primary actions. */
+#nx-testers #nx-tm-open{background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ice)!important;padding:0!important;white-space:normal!important;min-height:44px;text-align:left;line-height:1.4;font-size:inherit}
+#nx-testers #nx-tm-open span{flex:1;min-width:0;overflow-wrap:anywhere}
+#nx-testers #nx-tm-open small{color:var(--sil);font-weight:400;line-height:1.4}
+#nx-testers #nx-tm-open b{color:var(--sil);flex-shrink:0;font-size:16px}
