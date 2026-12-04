@@ -80,13 +80,17 @@ const SUPABASE_URL = URL_;
 async function purgeUserStorage(id, { dry = false } = {}) {
   if (!KEY || !UUID.test(id) || id === OWNER_ID) throw new Error('bad_purge_target');
   const headers = { apikey: KEY, 'content-type': 'application/json' }; if (KEY.startsWith('eyJ')) headers.authorization = 'Bearer ' + KEY;
-  const buckets = await (await fetch(`${URL_}/storage/v1/bucket`, { headers })).json().catch(() => []);
+  const bucketResponse = await fetch(`${URL_}/storage/v1/bucket`, { headers });
+  if (!bucketResponse.ok) throw new Error('storage_bucket_list_failed_' + bucketResponse.status);
+  const buckets = await bucketResponse.json();
+  if (!Array.isArray(buckets)) throw new Error('storage_bucket_list_invalid');
   let left = 0, removed = 0;
   for (const bk of (Array.isArray(buckets) ? buckets : [])) {
     const files = [], walk = async pre => {
       for (let off = 0; ; off += 1000) {
         const r = await fetch(`${URL_}/storage/v1/object/list/${bk.id}`, { method: 'POST', headers, body: JSON.stringify({ prefix: pre, limit: 1000, offset: off }) });
-        const a = r.ok ? await r.json() : []; if (!Array.isArray(a)) break;
+        if (!r.ok) throw new Error('storage_object_list_failed_' + r.status);
+        const a = await r.json(); if (!Array.isArray(a)) throw new Error('storage_object_list_invalid');
         for (const o of a) { if (o.id) files.push(pre + o.name); else await walk(pre + o.name + '/'); }
         if (a.length < 1000) break;
       }
