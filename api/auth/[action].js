@@ -34,10 +34,10 @@ const uuidOk = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // tables keyed by user_id. Order: lock (status=deleting + tombstone) -> delete rows table by table -> purge storage ->
 // verify zero rows/objects -> remove the app_users row. Re-running on a half-finished deletion resumes it.
 const GLOBAL_USER_TABLES = ['passkeys', 'auth_codes', 'invites'];
-async function countLeft(id) {
+async function countLeft(id, strict = false) {
   const out = {};
-  await runAs({ uid: id, owner: false }, async () => { for (const t of SCOPED) { const r = await db(`${t}?select=user_id&limit=1`).catch(() => null); if (r && r.length) out[t] = 1; } });
-  for (const t of GLOBAL_USER_TABLES) { const r = await db(`${t}?select=user_id&user_id=eq.${id}&limit=1`).catch(() => null); if (r && r.length) out[t] = 1; }
+  await runAs({ uid: id, owner: false }, async () => { for (const t of SCOPED) { const r = await db(`${t}?select=user_id&limit=1`).catch(e => { if (strict) throw new Error('Verification failed for ' + t + ': ' + e.message); return null; }); if (r && r.length) out[t] = 1; } });
+  for (const t of GLOBAL_USER_TABLES) { const r = await db(`${t}?select=user_id&user_id=eq.${id}&limit=1`).catch(e => { if (strict) throw new Error('Verification failed for ' + t + ': ' + e.message); return null; }); if (r && r.length) out[t] = 1; }
   return out;
 }
 async function addTomb(id) {
@@ -50,7 +50,7 @@ async function deleteTester(id) {
   const tomb = await deletedHashes();
   if (!u && !tomb.includes(idHash(id))) return { id, ok: false, error: 'No such account' };
   // 1. revoke access at once
-  if (u) await db(`app_users?id=eq.${id}&role=neq.owner`, { method: 'PATCH', body: { status: 'deleting', revoked_at: new Date().toISOString() } });
+  if (u) await db(`app_users?id=eq.${id}&role=neq.owner`, { method: 'PATCH', body: { status: 'revoked', revoked_at: new Date().toISOString() } });
   await addTomb(id); _userCache.delete(id);
   // 2. rows, children first (cascades cover the rest)
   await runAs({ uid: id, owner: false }, async () => {
@@ -63,7 +63,7 @@ async function deleteTester(id) {
   // 3. files
   const st = await purgeUserStorage(id).catch(e => ({ removed: 0, left: -1, err: e.message }));
   // 4. verify
-  const left = await countLeft(id), files = (await purgeUserStorage(id, { dry: true }).catch(() => ({ left: -1 }))).left;
+  const left = await countLeft(id, true), files = (await purgeUserStorage(id, { dry: true }).catch(() => ({ left: -1 }))).left;
   if (Object.keys(left).length || files !== 0) return { id, ok: false, error: 'Deletion incomplete. Run it again to resume.', remaining: left, files_left: files };
   // 5. the account row itself (cascade catches anything written in between)
   await db(`app_users?id=eq.${id}&role=neq.owner`, { method: 'DELETE' });
@@ -176,7 +176,7 @@ module.exports = withUser(async (req, res) => {
       const ids = [...new Set([].concat(b.ids || []))];
       if (!ids.length || ids.length > 25 || ids.some(x => !uuidOk(x) || x === OWNER_ID)) return res.status(400).json({ error: 'Bad account ids' });
       if (b.confirm !== 'DELETE') return res.status(400).json({ error: 'Type DELETE to confirm' });
-      const results = []; for (const id of ids) results.push(await deleteTester(id).catch(e => ({ id, ok: false, error: e.message })));
+      const results = []; for (const id of ids) results.push(await deleteTester(id).catch(e => { console.error('Tester deletion failed:', e.message); return { id, ok: false, error: e.message }; }));
       return res.status(200).json({ ok: results.every(r => r.ok), results });
     }
     if (action === 'user-revoke' || action === 'user-restore') {
