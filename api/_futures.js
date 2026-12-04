@@ -243,8 +243,9 @@ async function engine(question, g, answers, opt = {}) {
   else if (phase !== 'brief') v = await run('', { timeout: Math.max(15000, Math.min(52000, phase === 'full' ? budget - 2000 : budget - 13000)), reason: 'low', maxTokens: 16000 });
   if (!v && (phase === 'full' || phase === 'slim')) return { v: null, quick: false, errs, ms: Date.now() - t0 };
   const left = deadline - Date.now();
-  if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(phase === 'brief' ? 50000 : 30000, left - 2000), reason: 'low', maxTokens: 8000 });
-  if (!v) { quick = true; v = validate(quickRead(question, answers, g.facts), g.facts); }
+  // reserve: the first provider may not use the whole window, so the second (Gemini flash) still gets a real attempt
+  if (!v && left > 12000) v = await run(BRIEF, { timeout: Math.min(phase === 'brief' ? 50000 : 30000, left - 2000), reason: 'low', maxTokens: 8000, reserve: left > 40000 ? 18000 : 0 });
+  // No generic stand-in routes when the engine fails (4 Dec): the caller retries or reports the failure honestly.
   return { v, quick, errs, ms: Date.now() - t0 };
 }
 async function analyse(b, progress, task) {
@@ -259,11 +260,13 @@ async function analyse(b, progress, task) {
   // The engine NEVER sends him back to questions (that was the loop): full analysis, then a brief one, then a quick read
   // built only from what he and his data said. Every path ends in a presentation.
   const phase = task ? ((task.attempts || 0) < 1 ? 'slim' : 'brief') : 'both'; // task row as claimed: attempts before this run
+  const final = !task || (task.attempts || 0) >= 2; // the task runner allows 3 attempts: slim, brief, brief
   const { v, quick, errs } = await engine(question, g, answers, { budget: 54000 - (Date.now() - T0), phase });
   if (!v) { // full model ran out of time: hand over to the brief model in a fresh run (real, bounded retry)
     if (errs.length) console.warn('futures engine (full):', errs.join(' | '));
     await step('The analysis needed longer; trying once more', 55);
-    throw new Error('full_model_timeout');
+    if (final) { setProfile('futures_last_error', JSON.stringify({ at: new Date().toISOString(), errs, final: true })).catch(() => {}); throw Object.assign(new Error('engine_timeout'), { permanent: true }); }
+    throw new Error(phase === 'slim' ? 'full_model_timeout' : 'brief_model_timeout');
   }
   if (await step(`Simulating ${v.routes.length} routes`, 80) === false) return { ok: false, cancelled: true };
   if (errs.length) { console.warn('futures engine:', errs.join(' | ')); setProfile('futures_last_error', JSON.stringify({ at: new Date().toISOString(), errs, quick })).catch(() => {}); }

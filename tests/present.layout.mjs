@@ -7,6 +7,16 @@ const RANK = createRequire(import.meta.url)('../api/_command.js').rank;
 import fs from 'fs';
 globalThis.__AR = JSON.parse(fs.readFileSync(new URL('./fixtures/areas.json', import.meta.url), 'utf8'));
 globalThis.__FX = JSON.parse(fs.readFileSync(new URL('./fixtures/futures.json', import.meta.url), 'utf8'));
+// LONG=1: realistic long analysis (long route names, long claims, many claims, long unbroken tokens like URLs/figures)
+if (process.env.LONG) { const FX = globalThis.__FX, L = ' This depends on keeping your outgoings at the level of the last three months, including the irregular annual insurance renewal and the car service, and on your hours at work not dropping below the contracted thirty-seven and a half per week.';
+  FX.question = 'Should I leave my permanent role at the hospital trust to go freelance as a data consultant, or stay employed and build it on the side?';
+  FX.framing = FX.question;
+  FX.routes.forEach((r, i) => { r.name = r.name + (i === 0 ? ' while keeping the permanent contract and evenings' : ''); r.summary = (r.summary || '') + L; r.likely = (r.likely || '') + L; r.upside = (r.upside || '') + L; r.downside = (r.downside || '') + L;
+    r.demands = [...(r.demands || []), 'Two evenings a week, every week, for at least nine months, without dropping the gym routine that keeps your sleep on track', 'A separate business account: https://www.gov.uk/set-up-sole-trader/register-for-self-assessment'];
+    r.claims = [...(r.claims || []), ...[1, 2, 3, 4, 5].map(k => ({ kind: ['fact', 'assumption', 'opinion', 'general', 'fact'][k - 1], confidence: 'medium', text: 'Claim ' + k + ': ' + L.trim(), sources: ['Lunch Flow · Monzo current account (last 90 days)'], evidence: [{ label: 'Bank', text: 'Average monthly outgoings £2,184.37 across 90 days of transactions' }], would_change: 'A change of contract' }))]; });
+  FX.verdict.why = (FX.verdict.why || '') + L + L; FX.verdict.steps = [...(FX.verdict.steps || []), 'Book the conversation with your line manager about compressed hours before the end of January'];
+  FX.scanned = [...(FX.scanned || []), ...Array.from({ length: 9 }, (_, k) => ({ name: 'Alternative route number ' + (k + 1) + ' with a long descriptive name', kept: false, reason: 'Ruled out because it needs savings you do not have yet' }))];
+}
 const BASE = process.env.BASE || 'http://localhost:8099/';
 const WK = process.env.BR === 'webkit';
 const b = WK ? await createRequire(import.meta.url)('playwright').webkit.launch() : await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
@@ -172,46 +182,55 @@ async function audit(name) {
 const go = async pg => { await p.evaluate(pg => (pg === 'settings' ? document.getElementById('n-settings') : document.querySelector(`#n-nav [data-page=${pg}]`)).click(), pg); await p.waitForTimeout(700); };
 // ---- Portrait presentation: every slide, every element, at this width ----
 const require_diag = fs.readFileSync('/tmp/diag.js', 'utf8');
+// ---- the presentation: every page, every element ----
 const W0 = +(process.env.W || 412), FT = process.env.FONT || '1';
 await p.evaluate(() => sessionStorage.setItem('fx-noauto', '1'));
 await go('futures'); await p.waitForTimeout(1500);
 const T = (n, a) => p.evaluate(([n, a]) => window.freyaFutures.tool(n, a), [n, a]);
 await T('futures_prepare', { question: 'Should I go freelance or stay employed?' }); await p.waitForSelector('.fx-gather', { timeout: 5000 });
-await T('futures_build', { question: 'Should I go freelance or stay employed?', answers: [] }); await p.waitForSelector('#fx-track', { timeout: 8000 });
-if (process.env.LIVE) { await p.click('#fx-narr'); await p.waitForTimeout(2500); console.log('voice bar', await p.evaluate(() => { const v = document.getElementById('fx-voice'); return v && !v.hidden ? Math.round(v.getBoundingClientRect().height) + 'px: ' + v.textContent : 'hidden'; })); }
-const nS = await p.$$eval('#fx-track > .fx-slide', s => s.length);
+await T('futures_build', { question: 'Should I go freelance or stay employed?', answers: [] }); await p.waitForSelector('#pz', { timeout: 15000 });
+if (process.env.LIVE) { await p.click('#fx-narr'); await p.waitForTimeout(2500); }
+const nS = await p.evaluate(() => window.freyaFutures.state().slides.length);
 for (let i = 0; i < nS; i++) {
-  await p.evaluate(i => document.querySelector(`.fx-prog [data-go="${i}"]`).click(), i); await p.waitForTimeout(800);
-  const r = await p.evaluate(i => {
-    const out = [], W = document.documentElement.clientWidth, H = innerHeight, on = document.getElementById('fx-s' + i), m = on.closest('main'), ctl = document.querySelector('.fx-ctl');
-    const vis = e => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && b.width > 0 && b.height > 0; };
-    const nm = e => (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '') + '<' + e.tagName.toLowerCase() + '>' + (e.textContent || '').trim().slice(0, 24);
+  if (i) { await p.click('#fx-next'); await p.waitForTimeout(250); }
+  const r = await p.evaluate(() => {
+    const out = [], W = document.documentElement.clientWidth, H = innerHeight, pz = document.getElementById('pz'), m = pz.closest('main'), bar = document.getElementById('pz-bar'), nav = document.getElementById('n-nav');
+    const vis = e => { if (e.closest && e.closest('details:not([open])') && !e.closest('summary') && e.tagName !== 'DETAILS') return false; const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && b.width > 0 && b.height > 0; };
+    const nm = e => (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '') + '<' + e.tagName.toLowerCase() + '>' + (e.textContent || '').trim().slice(0, 30);
+    if (vis(nav)) out.push('main navigation still visible');
+    if (!vis(bar)) out.push('control bar missing');
     if (document.documentElement.scrollWidth > W) out.push('document scrollWidth ' + document.documentElement.scrollWidth + ' > ' + W);
     if (m.scrollWidth > m.clientWidth) out.push('main scrollWidth ' + m.scrollWidth + ' > ' + m.clientWidth);
+    const all = [...document.querySelectorAll('#pz, #pz *, #pz-bar, #pz-bar *, #appbar *')].filter(vis);
+    for (const st of [0, 1]) { m.scrollTop = st ? m.scrollHeight : 0;
+      all.forEach(e => { const b = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && !/^(auto|scroll)$/.test(cs.overflowX)) out.push('clipped/overflowing ' + nm(e) + ' ' + e.scrollWidth + '>' + e.clientWidth);
+        if (e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 0 && /hidden|clip/.test(cs.overflowY) && e.tagName !== 'DETAILS') out.push('clipped vertically ' + nm(e));
+        if (b.right > W + 0.5 || b.left < -0.5) out.push('beyond viewport ' + nm(e) + ' ' + Math.round(b.left) + '..' + Math.round(b.right));
+        if (e.matches('#pz-bar button') && (b.top < bar.getBoundingClientRect().top - 0.5 || b.bottom > H + 0.5)) out.push('control outside its bar ' + nm(e));
+      });
+    }
+    // controls never over content: at the end of the page, all content sits above the bar (and above captions when live)
+    m.scrollTop = m.scrollHeight; const bt = bar.getBoundingClientRect().top, cap = document.getElementById('captions'), live = document.body.classList.contains('fx-live');
+    const capTop = live && cap && vis(cap) ? cap.getBoundingClientRect().top : bt;
+    const last = [...pz.querySelectorAll('*')].filter(vis).reduce((a, e) => Math.max(a, e.getBoundingClientRect().bottom), 0);
+    if (last > Math.min(bt, capTop) + 0.5) out.push('content under the controls/captions at the end (' + Math.round(last) + ' > ' + Math.round(Math.min(bt, capTop)) + ')');
+    const ab = document.getElementById('appbar'), room = bt - (vis(ab) ? ab.getBoundingClientRect().bottom : 0);
+    if (room < H * 0.45) out.push('only ' + Math.round(room) + 'px for content between app bar and controls');
     m.scrollTop = 0;
-    const ob = on.getBoundingClientRect();
-    document.querySelectorAll('main *, .fx-ctl, .fx-ctl *, #n-nav *, #appbar *').forEach(e => { if (!vis(e) || e.closest('.fx-slide:not(.on)')) return; const b = e.getBoundingClientRect(), cs = getComputedStyle(e);
-      if (e.tagName !== 'CANVAS' && !e.closest('svg') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && !/^(auto|scroll)$/.test(cs.overflowX) && e !== m) out.push('clipped/overflowing ' + nm(e) + ' ' + e.scrollWidth + '>' + e.clientWidth);
-      if (b.right > W + 0.5 || b.left < -0.5) out.push('beyond viewport ' + nm(e) + ' ' + Math.round(b.left) + '..' + Math.round(b.right));
-      if (on.contains(e) && (b.right > ob.right + 0.5 || b.left < ob.left - 0.5)) out.push('wider than slide ' + nm(e));
-      if (e.matches('.fx-prog, .fx-prog *') && b.right > W) out.push('progress overflow');
-    });
-    // controls in their own reserved area: at the top of the slide there is real room, and at the bottom nothing hides under them
-    const ct = ctl.getBoundingClientRect(), roomTop = ct.top - ob.top;
-    if (roomTop < H * 0.4) out.push('slide gets only ' + Math.round(roomTop) + 'px above the controls (' + Math.round(H * 0.4) + ' needed)');
-    m.scrollTop = m.scrollHeight; const last = [...on.querySelectorAll('*')].filter(vis).reduce((a, e) => Math.max(a, e.getBoundingClientRect().bottom), 0);
-    if (last > ct.top + 0.5) out.push('slide content under the controls at the bottom (' + Math.round(last) + ' > ' + Math.round(ct.top) + ')');
-    const st = document.getElementById('fx-voice'); const sh = st && vis(st) ? Math.round(st.getBoundingClientRect().height) : 0;
-    m.scrollTop = 0;
-    return { out: [...new Set(out)].slice(0, 10), roomTop: Math.round(roomTop), status: sh };
-  }, i);
-  if (r.out.length) probs.push(`w${W0} f${FT} slide ${i}: ` + r.out.join('; '));
-  console.log((r.out.length ? '✘ ' : '✔ ') + `slide ${i} (room ${r.roomTop}px, status ${r.status}px)` + (r.out.length ? '\n   ' + r.out.join('\n   ') : ''));
-  await p.screenshot({ path: `${OUT}/${tag}-w${W0}-f${FT}-slide-${i}.png` });
-  await p.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }); await p.waitForTimeout(150);
-  await p.screenshot({ path: `${OUT}/${tag}-w${W0}-f${FT}-slide-${i}-end.png` });
+    return { out: [...new Set(out)].slice(0, 10), room: Math.round(room), bar: Math.round(bar.offsetHeight), title: document.getElementById('pz-title').textContent, pos: document.getElementById('fx-pos').textContent };
+  });
+  if (r.out.length) probs.push(`w${W0} f${FT} page ${i + 1}: ` + r.out.join('; '));
+  console.log((r.out.length ? '✘ ' : '✔ ') + `${r.pos} "${r.title}" (content area ${r.room}px, bar ${r.bar}px)` + (r.out.length ? '\n   ' + r.out.join('\n   ') : ''));
+  if (!process.env.NOSHOT) { await p.screenshot({ path: `${OUT}/${tag}-w${W0}-f${FT}-p${i + 1}.png` });
+    await p.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }); await p.waitForTimeout(100);
+    await p.screenshot({ path: `${OUT}/${tag}-w${W0}-f${FT}-p${i + 1}-end.png` }); }
 }
-if (process.env.DIAG) console.log(JSON.stringify(await p.evaluate(require_diag), null, 1));
+// functional: exit brings the nav back; Futures Bank list still opens
+await p.click('#pz-exit'); await p.waitForTimeout(500);
+const back = await p.evaluate(() => ({ nav: getComputedStyle(document.getElementById('n-nav')).display !== 'none', bar: !document.getElementById('pz-bar') || document.getElementById('pz-bar').hidden, present: document.body.classList.contains('fx-present') }));
+if (!back.nav || !back.bar || back.present) probs.push('exit did not restore the navigation ' + JSON.stringify(back));
+console.log((back.nav && back.bar && !back.present ? '✔' : '✘') + ' exit restores the main navigation');
 if (errors.length) probs.push(...errors);
-console.log(probs.length ? `\n${probs.length} PORTRAIT PROBLEMS (w${W0} f${FT})` : `\nPORTRAIT CLEAN (w${W0} f${FT}, ${nS} slides)`);
+console.log(probs.length ? `\n${probs.length} PRESENT PROBLEMS (w${W0} f${FT})` : `\nPRESENT CLEAN (w${W0} f${FT}, ${nS} pages)`);
 await b.close(); process.exit(probs.length ? 1 : 0);

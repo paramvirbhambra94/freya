@@ -146,21 +146,22 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(await visible(tp, '.fx-gather') && (pr.questions || []).length >= 1, 'futures: Freya gathers (read-only view)', pr);
   // thin data on a fresh account: qualitative, no invented numbers, counter untouched
   await T('futures_build', { question: 'Should I learn to paint?', answers: [] });
-  await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {}); await tp.waitForTimeout(500);
-  const qtxt = await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].map(s => s.textContent).join(' '));
+  await tp.waitForSelector('#pz', { timeout: 20000 }).catch(() => {}); await tp.waitForTimeout(500);
+  const qtxt = await tp.evaluate(() => (async () => { const S = window.freyaFutures.state(), out = []; for (let i = 0; i < S.slides.length; i++) { await window.freyaFutures.tool('futures_slide', { index: i }); out.push(document.getElementById('pz').textContent); } return out.join(' '); })());
   ok(/Qualitative/.test(qtxt) && !/\d+(\.\d+)?\s*%|of simulated runs|[\d,]+ futures simulated/.test(qtxt), 'futures: thin data gives a qualitative read with no percentages or run counts', (qtxt.match(/.{30}(\d+%|simulated).{30}/) || [''])[0]);
   const fl0 = await tp.evaluate(() => fetch('/api/futures').then(r => r.json()));
   ok(fl0.lifetime_simulated === 0, 'futures: qualitative future adds no runs to the counter', fl0.lifetime_simulated);
   await T('futures_build', { question: 'Should I start a side business?', answers: [{ q: 'Hours?', a: '10 hours' }, { q: 'Saved?', a: '£2,000' }, { q: 'Rate?', a: '£30 an hour' }] });
-  await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {});
-  const nsl = await tp.$$eval('#fx-track > .fx-slide', s => s.length).catch(() => 0);
-  ok(nsl === 13, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes + why, compare, evidence x2, what-if, verdict)', nsl);
-  ok(!(await tp.$('#fx-track input')), 'futures: no sliders or radios in the deck');
-  ok(await tp.$$eval('.fx-claim.assumption', c => c.some(x => /TEST unsourced fact/.test(x.textContent) && /Not backed/.test(x.textContent))), 'futures: an uncited "fact" is shown as an assumption');
+  await tp.waitForFunction(() => { const S = window.freyaFutures.state(); return S.res && !S.res.qualitative && document.getElementById('pz'); }, null, { timeout: 20000 }).catch(() => {});
+  const ks = await tp.evaluate(() => window.freyaFutures.state().slides.map(s => s.k));
+  ok(ks[0] === 'scan' && ks.includes('route') && ks.includes('compare') && ks.includes('levers') && ks[ks.length - 1] === 'verdict', 'futures: presentation built from the real endpoint (scan, routes, compare, evidence, what-if, verdict)', ks);
+  ok(!(await tp.$('#pz input')) && !(await tp.$('#fx-track, .fx-slide')), 'futures: no sliders, radios or slide tracks');
+  const atx = await tp.evaluate(() => (async () => { const S = window.freyaFutures.state(), out = []; for (let i = 0; i < S.slides.length; i++) { await window.freyaFutures.tool('futures_slide', { index: i }); out.push(document.getElementById('pz').textContent); } return out.join(' '); })());
+  ok(/Assumption[^·]*·[^·]*·[^]*TEST unsourced fact|TEST unsourced fact/.test(atx) && /Assumption \(not shown by your data\)/.test(atx), 'futures: an uncited "fact" is shown as an assumption');
   const lv = JSON.parse(await T('futures_lever', { lever: 'hours_per_week', value: 30 }));
   ok(lv.futures_simulated_now > 0, 'futures: what-if re-runs the simulation', lv);
-  await tp.evaluate(() => { const g = document.querySelectorAll('.fx-prog [data-go]'); g[g.length - 1].click(); }); await tp.waitForTimeout(500);
-  ok(await tp.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1), 'futures: only the active slide is shown');
+  await tp.evaluate(() => window.freyaFutures.tool('futures_slide', { index: window.freyaFutures.state().slides.length - 1 })); await tp.waitForTimeout(500);
+  ok(/Page (\d+) of \1/.test(await tp.textContent('#fx-pos')), 'futures: last page shown with its page number');
   const sv = JSON.parse(await T('futures_save', {})); await tp.waitForTimeout(800);
   ok(sv.saved && await visible(tp, '.fx-tracking'), 'futures: saved by Freya and tracking', sv);
   ok((sv.steps_created_with_reminders || []).length === 3, 'futures: agreed route became 3 tracked commitments with reminders', sv.steps_created_with_reminders);
@@ -171,6 +172,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(fg.checkins && fg.checkins.length === 1 && fg.checkins[0].status === 'on_track', 'futures: spoken check-in stored against the prediction', JSON.stringify(fg.checkins));
 
 
+  await tp.click('#pz-exit'); await tp.waitForTimeout(300); ok(await visible(tp, '#n-nav'), 'futures: Exit closes the presentation and brings the navigation back');
   // ---------- Phase 2: Freya runs the life areas (real server, the invitee's own records) ----------
   await tp.click('#n-nav [data-page="life"]'); await tp.waitForTimeout(800);
   await tp.click('[data-space="physical"]'); await tp.waitForFunction(() => { const l = document.querySelector('#nx-sheet .nx-fp-line'); return l && !/Looking across/.test(l.textContent); }, null, { timeout: 8000 }).catch(() => {});

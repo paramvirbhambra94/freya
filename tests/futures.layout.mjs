@@ -136,7 +136,7 @@ async function audit(name) {
     // 3. fixed chrome overlap
     const bar = document.getElementById('appbar'), nav = document.getElementById('n-nav');
     const fixed = [bar, nav, document.getElementById('textbar'), document.getElementById('nx-listen')].filter(vis);
-    const known = ['captions', 'fx-sheet', 'appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
+    const known = ['captions', 'fx-sheet', 'appbar', 'n-nav', 'pz-bar', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
     [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.classList.contains('fx-ctl') || (e.classList.contains('ls-neural') && cs.pointerEvents === 'none' && e.getAttribute('aria-hidden') === 'true') || e.closest('.fx-ctl') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
     if (!sheetOpen) {
       const bb = box(bar); if (bb.top < 0) out.push('appbar above viewport');
@@ -186,25 +186,11 @@ await p.evaluate(() => sessionStorage.setItem('fx-noauto', '1'));
 await go('futures'); await p.waitForTimeout(1500); await audit('futures-home');
 const T = (n, a) => p.evaluate(([n, a]) => window.freyaFutures.tool(n, a), [n, a]);
 await T('futures_prepare', { question: 'Should I go freelance or stay employed?' }); await p.waitForSelector('.fx-gather', { timeout: 5000 }); await audit('futures-clarify');
-await T('futures_build', { question: 'Should I go freelance or stay employed?', answers: [] }); await p.waitForSelector('#fx-track', { timeout: 8000 });
-const nS = await p.$$eval('#fx-track > .fx-slide', s => s.length);
-for (let i = 0; i < nS; i++) {
-  await p.evaluate(i => document.querySelector(`.fx-prog [data-go="${i}"]`).click(), i); await p.waitForTimeout(700);
-  const bleed = await p.evaluate(i => { const out = []; const on = document.getElementById('fx-s' + i); if (!on || !on.classList.contains('on')) out.push('slide ' + i + ' not active');
-    const ob = on.getBoundingClientRect();
-    if (on.scrollWidth > on.clientWidth + 1) out.push('slide ' + i + ' horizontal overflow ' + on.scrollWidth + '>' + on.clientWidth); on.querySelectorAll('*').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && (b.right > ob.right + 1 || b.left < ob.left - 1)) out.push('slide ' + i + ' content outside the slide: ' + (e.className || e.tagName)); });
-    document.querySelectorAll('.fx-slide').forEach(sl => { if (sl === on) return; const cs = getComputedStyle(sl); if (cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0) out.push('inactive slide visible: ' + sl.id);
-      sl.querySelectorAll('*').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && b.height && b.right > ob.left && b.left < ob.right && b.bottom > ob.top && b.top < ob.bottom) out.push('inactive content overlaps: ' + sl.id + ' ' + (e.className || e.tagName)); }); });
-    return [...new Set(out)].slice(0, 6); }, i);
-  if (bleed.length) { probs.push('futures-slide-' + i + ' BLEED: ' + bleed.join('; ')); console.log('✘ bleed slide ' + i + '\n   ' + bleed.join('\n   ')); }
-  await audit('futures-slide-' + i);
-  // long slides: scroll to the bottom; progress bar must stay pinned and nothing may sit under the nav
-  const pin = await p.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; const pg = document.querySelector('.fx-prog').getBoundingClientRect(), mt = m.getBoundingClientRect().top; const ctl = document.querySelector('.fx-ctl').getBoundingClientRect(), nav = document.getElementById('n-nav').getBoundingClientRect(); const r = { pinned: pg.top >= document.getElementById('appbar').getBoundingClientRect().bottom - 1 && pg.bottom < innerHeight - 100, ctlClear: ctl.bottom <= nav.top + 1 }; m.scrollTop = 0; return r; });
-  if (!pin.pinned || !pin.ctlClear) console.log('✘ pin slide ' + i, JSON.stringify(pin));
-  if (!pin.pinned) probs.push('futures-slide-' + i + ': progress bar not pinned'); if (!pin.ctlClear) probs.push('futures-slide-' + i + ': controls under nav');
-}
+await T('futures_build', { question: 'Should I go freelance or stay employed?', answers: [] }); await p.waitForSelector('#pz', { timeout: 8000 });
+const nS = await p.evaluate(() => window.freyaFutures.state().slides.length);
+for (let i = 0; i < nS; i++) { await T('futures_slide', { index: i }); await p.waitForTimeout(300); await audit('futures-page-' + (i + 1)); } // full per-page checks: tests/present.layout.mjs
 await T('futures_save', {}); await p.waitForTimeout(800); await audit('futures-saved');
-await p.click('#fx-back'); await p.waitForTimeout(900); await audit('futures-home-due');
+await p.click('#pz-exit'); await p.waitForTimeout(900); await audit('futures-home-due');
 await go('life');
 const spaces = await p.$$eval('[data-space]', a => a.map(b => b.dataset.space));
 for (const s of spaces) { if (s === 'vault') continue; await go('life'); await p.click(`[data-space="${s}"]`); await p.waitForTimeout(900); await audit('sheet-' + s); await p.evaluate(() => document.getElementById('nx-sheet-back').click()); }

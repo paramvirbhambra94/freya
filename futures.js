@@ -134,7 +134,7 @@
   }
   function show() {
     const el = $('fx-body'); if (!el) return;
-    body.dataset.fx = S.stage;
+    body.dataset.fx = S.stage; if (S.stage !== 'deck') leavePresent();
     requestAnimationFrame(() => { const cv = $('fx-canvas'); if (cv && cv.clientHeight && Math.abs(cv.height / Math.min(2, devicePixelRatio || 1) - cv.clientHeight) > 2) fracture(cv); });
     ({ home: homeView, clarify: clarifyView, building: buildingView, deck: deckView, history: historyView, legacy: legacyView })[S.stage](el);
     if (window.freyaNeuro && freyaNeuro.screenChanged) freyaNeuro.screenChanged();
@@ -297,189 +297,131 @@
     S.prevSim = null; S.slide = 0; S.slides = slidesFor(r); S.stage = 'deck'; show();
     if (r.id && !r.saved) sess('presenting', { future_id: r.id, slides: S.slides.length });
   }
-  function slidesFor(r) {
-    const n = r.narration || {}, out = [];
-    out.push({ k: 'scan', title: 'Scanning the possibilities', say: n.scan });
-    out.push({ k: 'narrow', title: `The ${r.routes.length} strongest routes`, say: n.narrowing });
-    // Portrait deck: each route is two slides (the outcome, then what it takes and why) so nothing is crammed.
-    r.routes.forEach((x, i) => { out.push({ k: 'route', i, title: `Route ${i + 1}: ${x.name}`, say: x.say }); out.push({ k: 'routewhy', i, title: `Route ${i + 1}: what it takes` }); });
-    out.push({ k: 'compare', title: 'Side by side', say: n.comparison });
-    out.push({ k: 'evidence', title: 'The evidence', say: n.evidence });
-    out.push({ k: 'evidence2', title: 'Assumptions and opinion' });
-    if (!r.qualitative) out.push({ k: 'levers', title: 'What if…', say: n.levers });
-    out.push({ k: 'verdict', title: 'The strongest route on the evidence', say: (r.verdict || {}).why && n.verdict });
-    return out;
-  }
+  // ---------------- the presentation (portrait-first, ordinary document flow) ----------------
+  // Replaces the old slide deck (4 Dec). One vertical column; pages come from the content (long lists split
+  // into extra pages); the controls live in a reserved bottom bar that replaces the main navigation while it is open.
   const Q = () => !!(S.res && S.res.qualitative);
   const lvl = v => v < 34 ? 'Low' : v < 67 ? 'Medium' : 'High';
   const simOf = name => S.sim && S.sim.routes.find(x => x.name === name);
+  const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o.length ? o : [[]]; };
+  const KIND = { fact: 'Fact from your data', assumption: 'Assumption (not shown by your data)', opinion: "Freya's judgement", general: 'General knowledge' };
+  const fmtL = (v, u) => u === '£' ? '£' + fmtN(v) : u === '%' ? Math.round(v) + '%' : fmtN(v) + (u === 'h' ? ' h/week' : u === 'mo' ? ' months' : '');
+  const part = (n, i) => n > 1 ? ` (${i + 1} of ${n})` : '';
+  function slidesFor(r) {
+    const n = r.narration || {}, out = [], win = (r.verdict || {}).route;
+    const sc = chunk(r.scanned || [], 6);
+    sc.forEach((c, i) => out.push({ k: 'scan', c, title: 'Possible routes considered' + part(sc.length, i), say: i ? '' : n.scan }));
+    out.push({ k: 'narrow', title: `The ${r.routes.length} strongest routes`, say: n.narrowing });
+    r.routes.forEach((x, i) => {
+      out.push({ k: 'route', i, title: `Route ${i + 1}: ${x.name}`, say: x.say });
+      out.push({ k: 'demands', i, title: `Route ${i + 1}: what it takes` });
+      const cl = chunk(x.claims || [], 3); if ((x.claims || []).length) cl.forEach((c, j) => out.push({ k: 'claims', i, c, title: `Route ${i + 1}: why${part(cl.length, j)}` }));
+    });
+    out.push({ k: 'compare', title: 'Side by side', say: n.comparison });
+    const all = r.routes.flatMap(x => (x.claims || []).map(c => ({ ...c, route: x.name })));
+    const facts = all.filter(c => c.kind === 'fact'), fc = chunk(facts, 4);
+    fc.forEach((c, i) => out.push({ k: 'evidence', c, last: i === fc.length - 1, title: 'What your data shows' + part(fc.length, i), say: i ? '' : n.evidence }));
+    const other = all.filter(c => c.kind !== 'fact'), oc = chunk(other, 4);
+    oc.forEach((c, i) => out.push({ k: 'assume', c, last: i === oc.length - 1, title: 'Assumptions and opinion' + part(oc.length, i) }));
+    if (!r.qualitative) out.push({ k: 'levers', title: 'What would change the picture', say: n.levers });
+    out.push({ k: 'verdict', title: 'The strongest route on the evidence', say: (r.verdict || {}).why && n.verdict, win });
+    return out;
+  }
+  const row = (k, v) => `<li><span class="pz-k">${esc(k)}</span> <span class="pz-v">${v}</span></li>`;
+  function routeCard(x, rank) {
+    const sm = simOf(x.name) || {}, u = S.res.metric && S.res.metric.unit, win = (S.res.verdict || {}).route === x.name;
+    return `<li class="pz-card${win ? ' win' : ''}"><p class="pz-h3">${rank ? rank + '. ' : ''}${esc(x.name)}${win ? ' <span class="pz-tag">Freya’s pick</span>' : ''}</p><ul class="pz-facts">
+      ${Q() ? row('Risk', lvl(x.risk)) + row('Upside', lvl(x.reward)) : row('Risk', x.risk + ' / 100') + row('Reward', x.reward + ' / 100') + (sm.p_success != null ? row('Runs that work', sm.p_success + '%') : '') + (sm.p50 != null ? row('Likely', esc(fmtV(sm.p50, u))) + row('Range', esc(fmtV(sm.p10, u)) + ' to ' + esc(fmtV(sm.p90, u))) : '')}
+      ${x.time_label ? row('Time', esc(x.time_label)) : ''}</ul></li>`;
+  }
+  const claimLi = c => `<li class="pz-card"><p class="pz-meta">${esc(KIND[c.kind] || KIND.assumption)} · ${esc(c.confidence || '')} confidence${c.route ? ' · ' + esc(c.route) : ''}</p><p>${esc(c.text)}</p>
+      ${c.sources && c.sources.length ? `<p class="pz-meta">Source: ${c.sources.map(esc).join(', ')}</p>` : ''}${c.note ? `<p class="pz-meta">${esc(c.note)}</p>` : ''}
+      ${(c.evidence || []).length || c.would_change ? `<details><summary>Evidence</summary>${(c.evidence || []).map(e => `<p><b>${esc(e.label)}:</b> ${esc(e.text)}</p>`).join('')}${c.would_change ? `<p><b>Would change my mind:</b> ${esc(c.would_change)}</p>` : ''}</details>` : ''}</li>`;
+  const PAGE = {
+    scan: (r, s) => { const sc = r.scanned || [], kept = sc.filter(x => x.kept).length;
+      return `<p>${fmtN(sc.length)} routes considered, ${kept} kept${Q() ? ' · qualitative read (not enough of your data for numbers)' : ` · ${fmtN(r.simulated_futures)} futures simulated${r.bank_runs ? ` (including ${fmtN(r.bank_runs)} replays of your bank history)` : ''} · ${fmtN(r.facts_considered)} facts from your data`}.</p>
+      <ul class="pz-list">${s.c.map(x => `<li class="pz-card"><p class="pz-h3">${esc(x.name)}</p><p class="pz-meta">${x.kept ? 'Kept' : 'Dropped'} · ${esc(x.reason)}</p></li>`).join('')}</ul>${Q() && r.disclaimer ? `<p class="pz-meta">${esc(r.disclaimer)}</p>` : ''}`; },
+    narrow: r => `<ul class="pz-list">${r.routes.map((x, i) => routeCard(x, i + 1)).join('')}</ul>${Q() ? '' : `<p class="pz-meta">Chances come from ${fmtN(S.sim.runs_per_route)} simulated futures per route.</p>`}`,
+    route: (r, s) => { const x = r.routes[s.i], sm = simOf(x.name) || {};
+      return `<p class="pz-lead">${esc(x.summary)}</p><ul class="pz-list">${routeCard(x)}</ul>${x.p_basis ? `<p><b>That chance rests on:</b> ${esc(x.p_basis)}</p>` : ''}
+      ${Q() ? `<p><b>Likely:</b> ${esc(x.likely)}</p>` : `<p><b>Likely outcome (${esc(r.metric.label)}):</b> bad case ${esc(fmtV(sm.p10, r.metric.unit))}, likely ${esc(fmtV(sm.p50, r.metric.unit))}, good case ${esc(fmtV(sm.p90, r.metric.unit))}. ${esc(x.likely || '')}</p>`}
+      <p><b>Best case:</b> ${esc(x.upside)}</p><p><b>Worst case:</b> ${esc(x.downside)}</p>`; },
+    demands: (r, s) => { const x = r.routes[s.i];
+      return `<ul class="pz-bul">${(x.demands || []).map(d => `<li>${esc(d)}</li>`).join('')}${!Q() && x.hours_per_week ? `<li>About ${fmtN(x.hours_per_week)} hours a week</li>` : ''}${!Q() && x.savings_per_month ? `<li>About £${fmtN(x.savings_per_month)} a month</li>` : ''}</ul>`; },
+    claims: (r, s) => `<ul class="pz-list">${s.c.map(claimLi).join('')}</ul>`,
+    compare: r => { const ranked = Q() ? r.routes : S.sim.routes.slice().sort((a, b) => a.rank - b.rank).map(sm => r.routes.find(y => y.name === sm.name)), win = (r.verdict || {}).route;
+      return `${Q() ? '<p class="pz-meta">Qualitative comparison: not enough of your data yet for reliable numbers.</p>' : `<p class="pz-meta">${esc(r.metric.label)}, ranked by the simulation at your risk appetite (${S.levers.risk_appetite}%).</p>`}<ul class="pz-list">${ranked.map((x, i) => routeCard(x, i + 1)).join('')}</ul>
+      ${!Q() && S.sim.winner !== win ? `<p>The simulation currently ranks ${esc(S.sim.winner)} first; Freya’s verdict explains why she backs ${esc(win)}.</p>` : ''}`; },
+    evidence: (r, s) => `<p class="pz-meta">${(r.sources_used || []).length ? 'Drawn from ' + r.sources_used.map(esc).join(', ') : 'No personal data connected'}</p>${s.c.length ? `<ul class="pz-list">${s.c.map(claimLi).join('')}</ul>` : '<p>No claim here comes directly from your data.</p>'}
+      ${s.last && (r.facts || []).length ? `<details><summary>The ${r.facts.length} data points used</summary><ul class="pz-bul">${r.facts.map(f => `<li>${esc(f.text)} <span class="pz-meta">(${esc(f.source)})</span></li>`).join('')}</ul></details>` : ''}${s.last && r.disclaimer ? `<p class="pz-meta">${esc(r.disclaimer)}</p>` : ''}`,
+    assume: (r, s) => `${s.c.length ? `<ul class="pz-list">${s.c.map(claimLi).join('')}</ul>` : '<p>No assumptions or opinions: every claim comes from your data.</p>'}
+      ${s.last && (r.missing || []).length ? `<p class="pz-h3">Not available (so not used)</p><ul class="pz-bul">${r.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}`,
+    levers: r => `<p>Ask Freya “what if…” and she re-runs ${fmtN(S.sim.runs_total)} futures.</p>${(r.key_variables || []).length ? `<ul class="pz-bul">${r.key_variables.map(k => `<li><b>${esc(k.label)}:</b> ${esc(fmtL(k.from, k.unit))} to ${esc(fmtL(k.to, k.unit))} moves the runs that work from ${k.p_low}% to ${k.p_high}%</li>`).join('')}</ul>` : ''}
+      <p class="pz-h3">At your numbers now</p><ul class="pz-list">${S.sim.routes.map(sm => routeCard(r.routes.find(y => y.name === sm.name))).join('')}</ul><p id="fx-explain" aria-live="polite">${esc(S.lastExplain || '')}</p>`,
+    verdict: r => { const v = r.verdict || {}, sm = simOf(v.route) || {}, u = r.metric && r.metric.unit;
+      return `<p class="pz-h3">${esc(v.route)}</p><p class="pz-meta">${Q() ? 'Qualitative read · ' : ''}${!Q() && sm.p_success != null ? `${sm.p_success}% of simulated runs work out · likely ${esc(fmtV(sm.p50, u))} · ` : ''}${esc(v.confidence || '')} confidence</p>
+      <p class="pz-lead">${esc(v.why)}</p>${!Q() && S.sim.winner !== v.route ? `<p class="pz-warn">At these settings the simulation ranks ${esc(S.sim.winner)} first. Freya’s pick weighs things the numbers can’t.</p>` : ''}
+      ${r.reality_check ? `<p class="pz-warn"><b>Reality check:</b> ${esc(r.reality_check)}</p>` : ''}
+      ${(v.steps || []).length ? `<p class="pz-h3">First steps</p><ol class="pz-bul">${v.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+      ${v.would_change ? `<p><b>Would change my mind:</b> ${esc(v.would_change)}</p>` : ''}<div id="fx-save" class="pz-save">${saveBlock()}</div>`; }
+  };
   function deckView(el) {
-    const r = S.res, N = S.slides.length;
-    el.innerHTML = `<section class="fx-deck" aria-roledescription="presentation">
-      <div class="fx-dhead"><div class="fx-drow"><button class="link" id="fx-back" aria-label="Back to Futures">‹ Futures</button>${r.saved ? `<button class="ghost sm" id="fx-ck">Check in</button>` : ''}</div><p class="fx-dtitle">${esc(r.framing || r.question)}</p></div>
-      <div class="fx-prog" role="tablist">${S.slides.map((s, i) => `<button role="tab" data-go="${i}" aria-label="Slide ${i + 1}: ${esc(s.title)}"><i></i></button>`).join('')}</div>
-      <div class="fx-track" id="fx-track">${S.slides.map((s, i) => `<article class="fx-slide" data-k="${s.k}" id="fx-s${i}" aria-label="${esc(s.title)}"></article>`).join('')}</div>
-      <div class="fx-ctl"><button class="ghost" id="fx-prev" aria-label="Previous slide">‹</button><span id="fx-pos">1 / ${N}</span><button class="ghost" id="fx-narr" aria-label="${voiceLive() ? 'Freya is presenting' : 'Have Freya present this'}">${voiceLive() ? 'Presenting' : 'Present'}</button><button class="ghost" id="fx-next" aria-label="Next slide">›</button></div>
+    const r = S.res; body.classList.add('fx-present');
+    el.innerHTML = `<section class="pz" id="pz" aria-roledescription="presentation" aria-label="Futures presentation">
+      <p class="pz-pos" id="fx-pos" aria-live="polite"></p><p class="pz-q" id="pz-q">${esc(r.framing || r.question)}</p>
+      <h2 class="pz-title" id="pz-title"></h2>
+      <div class="pz-body" id="pz-body"></div>
+      <p class="pz-say" id="pz-say" hidden></p>
     </section>`;
-    S.slides.forEach((s, i) => fillSlide(i));
-    $('fx-back').onclick = () => { S.stage = 'home'; show(); };
-    if ($('fx-ck')) $('fx-ck').onclick = checkinSheet;
+    let bar = $('pz-bar'); if (!bar) { bar = document.createElement('div'); bar.id = 'pz-bar'; bar.className = 'pz-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Presentation controls'); document.body.appendChild(bar); }
+    bar.hidden = false;
+    bar.innerHTML = `<div class="pz-row"><button id="fx-prev" class="ghost pz-arrow" aria-label="Previous page">‹</button><button id="fx-narr" class="ghost"></button>${r.saved ? '<button id="fx-ck" class="ghost">Check in</button>' : ''}<button id="pz-exit" class="ghost">Exit</button><button id="fx-next" class="ghost pz-arrow" aria-label="Next page">›</button></div>`;
     $('fx-prev').onclick = () => goSlide(S.slide - 1, true);
     $('fx-next').onclick = () => goSlide(S.slide + 1, true);
-    $('fx-narr').onclick = () => { if (!voiceLive()) startVoice(r.question, { present: true }); else if (window.freyaStopSession) freyaStopSession(); };
-    syncVoice();
-    el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goSlide(+b.dataset.go, true));
-    const tr = $('fx-track');
-    // Swipe left/right: only the slide on screen exists visually, so nothing bleeds through.
-    let sx = 0, sy = 0, tracking = false;
-    const down = (x, y) => { sx = x; sy = y; tracking = true; };
-    const up = (x, y) => { if (!tracking) return; tracking = false; const dx = x - sx, dy = y - sy; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) goSlide(S.slide + (dx < 0 ? 1 : -1), true); };
-    tr.addEventListener('touchstart', e => { if (e.target.closest('input[type=range]')) return; const t = e.changedTouches[0]; down(t.clientX, t.clientY); }, { passive: true });
-    tr.addEventListener('touchend', e => { const t = e.changedTouches[0]; up(t.clientX, t.clientY); }, { passive: true });
-    tr.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !e.target.closest('input,button,select,textarea,label,a,summary')) down(e.clientX, e.clientY); });
-    tr.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') up(e.clientX, e.clientY); });
-    el.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return; if (e.key === 'ArrowRight') goSlide(S.slide + 1, true); if (e.key === 'ArrowLeft') goSlide(S.slide - 1, true); });
-    requestAnimationFrame(() => goSlide(S.slide, false, true));
+    $('fx-narr').onclick = narrTap;
+    $('pz-exit').onclick = exitPresent;
+    if ($('fx-ck')) $('fx-ck').onclick = checkinSheet;
+    const fit = () => { if (bar.isConnected) body.style.setProperty('--pzh', bar.offsetHeight + 'px'); };
+    if (window.ResizeObserver) { S.pzRO && S.pzRO.disconnect(); S.pzRO = new ResizeObserver(fit); S.pzRO.observe(bar); } fit();
+    goSlide(S.slide, false, true); syncVoice();
   }
-  function mark() {
-    document.querySelectorAll('.fx-prog [data-go]').forEach((b, i) => { b.classList.toggle('on', i === S.slide); b.classList.toggle('done', i < S.slide); i === S.slide ? b.setAttribute('aria-selected', 'true') : b.removeAttribute('aria-selected'); });
-    const p = $('fx-pos'); if (p) p.textContent = `${S.slide + 1} / ${S.slides.length}`;
-    const pv = $('fx-prev'), nx = $('fx-next'); if (pv) pv.disabled = S.slide === 0; if (nx) nx.disabled = S.slide === S.slides.length - 1;
-    document.querySelectorAll('.fx-slide').forEach((s, i) => s.classList.toggle('on', i === S.slide));
+  function exitPresent() { if (voiceLive() && window.freyaStopSession) freyaStopSession(); S.paused = false; S.stage = 'home'; show(); }
+  function leavePresent() { body.classList.remove('fx-present'); body.style.removeProperty('--pzh'); const b = $('pz-bar'); if (b) { b.hidden = true; b.innerHTML = ''; } if (S.pzRO) S.pzRO.disconnect(); }
+  // Freya's controls: present from this page, pause (ends the voice turn, keeps the page) and resume from here.
+  function narrTap() {
+    if (voiceLive()) { S.paused = true; if (window.freyaStopSession) freyaStopSession(); return; }
+    S.paused = false; startVoice(S.res.question, { present: true });
+  }
+  function narrLabel() {
+    const n = $('fx-narr'); if (!n) return;
+    const live = voiceLive(), st = ($('orb') || {}).dataset ? $('orb').dataset.state : '';
+    n.textContent = live ? 'Pause' : S.paused ? 'Resume' : 'Present';
+    n.setAttribute('aria-label', live ? `Freya is ${({ speaking: 'speaking', listening: 'listening', connecting: 'joining' })[st] || 'thinking'}. Tap to pause her` : S.paused ? 'Resume: Freya carries on from this page' : 'Freya presents this from this page');
+    if (live) n.dataset.live = st || 'on'; else delete n.dataset.live;
+  }
+  function goSlide(i, byUser) {
+    if (S.stage !== 'deck' || !$('pz-body')) return;
+    i = Math.max(0, Math.min(S.slides.length - 1, i)); const changed = i !== S.slide; S.slide = i;
+    if (changed && S.res && !S.res.saved) saveSlide(i);
+    const s = S.slides[i], r = S.res;
+    $('pz-title').textContent = s.title; $('pz-q').hidden = i !== 0;
+    $('pz-body').innerHTML = PAGE[s.k](r, s);
+    const sy = $('pz-say'); if (s.say) { sy.hidden = false; sy.innerHTML = `<b>Freya:</b> ${esc(s.say)}`; } else sy.hidden = true;
+    $('fx-pos').textContent = `Page ${i + 1} of ${S.slides.length}`;
+    $('fx-prev').disabled = i === 0; $('fx-next').disabled = i === S.slides.length - 1;
+    if (s.k === 'verdict') bindVerdict($('pz-body'));
+    const m = $('pz').closest('main'); if (m) m.scrollTop = 0;
     if (window.freyaNeuro && freyaNeuro.screenChanged) freyaNeuro.screenChanged();
-  }
-  function goSlide(i, byUser, instant) {
-    i = Math.max(0, Math.min(S.slides.length - 1, i)); const tr = $('fx-track'); if (!tr) return;
-    const changed = i !== S.slide, dir = i < S.slide ? 'back' : 'fwd'; S.slide = i; if (changed && S.res && !S.res.saved) saveSlide(i);
-    tr.dataset.dir = dir; mark();
-    // keep the progress bar in view: bring the deck to the top if he had scrolled down a long slide
-    const m = tr.closest('main'), pg = document.querySelector('.fx-prog');
-    if (changed && m && pg) { const off = tr.getBoundingClientRect().top - pg.getBoundingClientRect().bottom; if (off < 0) m.scrollTop += off - 8; }
-
     if (byUser && changed) userMoved();
   }
-  let mvT = 0; const userMoved = () => { clearTimeout(mvT); mvT = setTimeout(() => { const s = S.slides[S.slide]; ctx(`He moved to slide ${S.slide} "${s.title}" himself. Follow him: narrate this slide next.`); }, 500); };
-
-  const sayLine = s => s && s.say ? `<p class="fx-say"><b>Freya</b>${esc(s.say)}</p>` : '';
-  function fillSlide(i) {
-    const s = S.slides[i], el = $('fx-s' + i); if (!el) return; const r = S.res;
-    el.innerHTML = `<p class="fx-k">${i + 1} · ${esc(s.title)}</p>` + ({ scan: slScan, narrow: slNarrow, route: slRoute, routewhy: slRouteWhy, compare: slCompare, evidence: slEvidence, evidence2: slEvidence2, levers: slLevers, verdict: slVerdict })[s.k](r, s) + sayLine(s);
-    if (s.k === 'verdict') bindVerdict(el);
-    el.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const d = b.nextElementSibling; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); });
-  }
-  function slScan(r) {
-    const sc = r.scanned || [], kept = sc.filter(x => x.kept).length;
-    if (Q()) return `<h2>${fmtN(sc.length)} possible routes considered</h2><p class="fx-stat"><b>${kept}</b> worth a closer look · <span class="fx-qual">Qualitative read</span></p><p class="fx-small">${esc(r.disclaimer)}</p>
-      ${tree(sc)}`;
-    return `<h2>${fmtN(sc.length)} possible routes scanned</h2><p class="fx-stat"><b>${kept}</b> survived · <b>${fmtN(r.simulated_futures)}</b> futures simulated${r.bank_runs ? ` (incl. ${fmtN(r.bank_runs)} replays of your bank history)` : ''} · <b>${fmtN(r.facts_considered)}</b> facts from your data</p>
-      ${tree(sc)}`;
-  }
-  const tree = sc => `<ul class="fx-tree">${sc.map(x => `<li class="${x.kept ? 'kept' : 'drop'}"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 0 V14 Q2 20 10 20 H26"/><circle cx="24" cy="20" r="3.4"/></svg><div><strong>${esc(x.name)}</strong><small>${x.kept ? 'Kept · ' : 'Dropped · '}${esc(x.reason)}</small></div></li>`).join('')}</ul>`;
-  function slNarrow(r) {
-    if (Q()) return `<h2>The ${r.routes.length} routes worth weighing</h2><ol class="fx-leg fx-path">${r.routes.map((x, i) => `<li class="${x.name === (r.verdict || {}).route ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${lvl(x.risk).toLowerCase()} · upside ${lvl(x.reward).toLowerCase()} · ${esc(x.time_label || '')}</small></div></li>`).join('')}</ol>`;
-    const W = 320, H = 220, P = 30, win = (r.verdict || {}).route;
-    const dots = r.routes.map((x, i) => { const sm = simOf(x.name) || {}; const cx = P + (W - 2 * P) * x.risk / 100, cy = H - P - (H - 2 * P) * x.reward / 100, rr = 9 + 14 * (sm.p_success || 50) / 100; return `<g class="${x.name === win ? 'win' : ''}"><circle cx="${cx}" cy="${cy}" r="${rr}"/><text x="${cx}" y="${cy + 4}">${i + 1}</text></g>`; }).join('');
-    return `<h2>Risk against reward</h2><svg class="fx-bub" viewBox="0 0 ${W} ${H}" role="img" aria-label="Routes plotted by risk and reward"><rect x="${P}" y="${P / 2}" width="${W - 1.5 * P}" height="${H - 1.5 * P}" rx="10"/><text class="ax" x="${W / 2}" y="${H - 6}">risk →</text><text class="ax" x="10" y="${H / 2}" transform="rotate(-90 10 ${H / 2})">reward →</text><text class="q" x="${P + 8}" y="${P + 6}">low risk · high reward</text>${dots}</svg>
-      <ol class="fx-leg fx-path">${r.routes.map((x, i) => { const sm = simOf(x.name) || {}; return `<li class="${x.name === win ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${x.risk} · reward ${x.reward} · ${sm.p_success != null ? sm.p_success + '% chance' : ''} · ${esc(x.time_label)}</small></div></li>`; }).join('')}</ol><p class="fx-small">Bubble size = chance it works for you, from ${fmtN(S.sim.runs_per_route)} simulated futures per route.</p>`;
-  }
-  const domain = () => { const a = S.sim.routes; let lo = Math.min(...a.map(x => x.p10)), hi = Math.max(...a.map(x => x.p90)); if (hi - lo < 1) { hi += 1; lo -= 1; } const pad = (hi - lo) * .06; return [lo - pad, hi + pad]; };
-  function rangeBar(sm, unit, win) {
-    const [lo, hi] = domain(), x = v => ((v - lo) / (hi - lo) * 100).toFixed(2);
-    const zero = lo < 0 && hi > 0 ? `<i class="z" style="left:${x(0)}%"></i>` : '';
-    return `<div class="fx-range${win ? ' win' : ''}" role="img" aria-label="Likely ${fmtV(sm.p50, unit)}, range ${fmtV(sm.p10, unit)} to ${fmtV(sm.p90, unit)}">${zero}<span class="band" style="left:${x(sm.p10)}%;width:${Math.max(1, x(sm.p90) - x(sm.p10))}%"></span><span class="mid" style="left:${x(sm.p50)}%"></span></div>`;
-  }
-  function hist(sm) { const m = Math.max(...sm.hist) || 1; return `<div class="fx-hist" aria-hidden="true">${sm.hist.map(h => `<i style="height:${Math.max(4, h / m * 100)}%"></i>`).join('')}</div>`; }
-  const KIND = { fact: ['Fact', 'From your data'], assumption: ['Assumption', 'Not shown by your data'], opinion: ['Opinion', "Freya's judgement"], general: ['General', 'General knowledge'] };
-  function claimCard(c, idx) {
-    const k = KIND[c.kind] || KIND.assumption;
-    return `<li class="fx-claim ${esc(c.kind)}"><div class="fx-ch"><i class="fx-kind">${k[0]}</i><span class="fx-conf ${esc(c.confidence)}">${esc(c.confidence)} confidence</span></div><p>${esc(c.text)}</p>
-      ${c.sources && c.sources.length ? `<p class="fx-src">${c.sources.map(s => `<span>${esc(s)}</span>`).join('')}</p>` : `<p class="fx-src"><span class="none">${esc(k[1])}</span></p>`}
-      ${c.note ? `<p class="fx-small">${esc(c.note)}</p>` : ''}
-      ${(c.evidence || []).length || c.would_change ? `<button class="link sm" data-ev aria-expanded="false">Show evidence</button><div hidden class="fx-evd">${(c.evidence || []).map(e => `<blockquote><b>${esc(e.label)}</b>${esc(e.text)}</blockquote>`).join('')}${c.would_change ? `<p><b>Would change my mind:</b> ${esc(c.would_change)}</p>` : ''}</div>` : ''}</li>`;
-  }
-  function slRoute(r, s) {
-    if (Q()) { const x = r.routes[s.i], win = (r.verdict || {}).route === x.name;
-      return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2><p class="fx-lead">${esc(x.summary)}</p>
-      <div class="fx-tiles q"><div><small>Risk</small><b class="t">${lvl(x.risk)}</b></div><div><small>Upside</small><b class="t">${lvl(x.reward)}</b></div><div><small>Time</small><b class="t">${esc(x.time_label || '–')}</b></div></div>
-      <div class="fx-ud"><p><b>Likely</b>${esc(x.likely)}</p><p><b>Best case</b>${esc(x.upside)}</p><p><b>Worst case</b>${esc(x.downside)}</p></div>`; }
-    const x = r.routes[s.i], sm = simOf(x.name) || {}, u = r.metric.unit, win = (r.verdict || {}).route === x.name;
-    const bar = v => `<span class="fx-meter"><i style="width:${v}%"></i></span>`;
-    return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2><p class="fx-lead">${esc(x.summary)}</p>
-      <div class="fx-tiles"><div><small>Risk</small><b>${x.risk}<span>/100</span></b>${bar(x.risk)}</div><div><small>Reward</small><b>${x.reward}<span>/100</span></b>${bar(x.reward)}</div><div><small>Time</small><b class="t">${esc(x.time_label || Math.round(x.months_to_result) + ' months')}</b></div><div><small>Runs that work</small><b>${sm.p_success != null ? sm.p_success : '–'}<span>%</span></b>${bar(sm.p_success || 0)}</div></div>
-      ${x.p_basis ? `<p class="fx-small"><b>That chance rests on:</b> ${esc(x.p_basis)}</p>` : ''}
-      <p class="fx-k2">Likely outcome · ${esc(r.metric.label)}</p>
-      <div class="fx-out"><div class="fx-nums"><span><small>Bad case</small>${fmtV(sm.p10, u)}</span><span class="m"><small>Likely</small>${fmtV(sm.p50, u)}</span><span><small>Good case</small>${fmtV(sm.p90, u)}</span></div>${rangeBar(sm, u, win)}${hist(sm)}<p class="fx-small">${fmtN(sm.runs)} simulated futures · 10th to 90th percentile shown. ${esc(x.likely)}</p></div>
-      <div class="fx-ud"><p><b>Upside</b>${esc(x.upside)}</p><p><b>Downside</b>${esc(x.downside)}</p></div>`;
-  }
-  function slRouteWhy(r, s) {
-    const x = r.routes[s.i], win = (r.verdict || {}).route === x.name;
-    return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2>
-      <p class="fx-k2">What it ${Q() ? 'asks of' : 'demands from'} you</p><ul class="fx-dem">${x.demands.map(d => `<li>${esc(d)}</li>`).join('')}${!Q() && x.hours_per_week ? `<li>About ${fmtN(x.hours_per_week)} hours a week</li>` : ''}${!Q() && x.savings_per_month ? `<li>About £${fmtN(x.savings_per_month)} a month</li>` : ''}</ul>
-      <p class="fx-k2">Why · claim by claim</p><ul class="fx-claims">${x.claims.map(claimCard).join('')}</ul>`;
-  }
-  function slCompare(r) {
-    if (Q()) { const win = (r.verdict || {}).route;
-      return `<h2>Side by side</h2><p class="fx-small">A qualitative comparison: not enough of your data yet for reliable numbers.</p><ul class="fx-cmp q">${r.routes.map(x => `<li class="${x.name === win ? 'win' : ''}"><div class="fx-cr"><strong>${esc(x.name)}</strong><span>Risk ${lvl(x.risk).toLowerCase()} · upside ${lvl(x.reward).toLowerCase()}</span></div><p class="fx-small">${esc(x.likely)}</p></li>`).join('')}</ul>`; }
-    const u = r.metric.unit, ranked = S.sim.routes.slice().sort((a, b) => a.rank - b.rank), win = (r.verdict || {}).route;
-    return `<h2>Side by side</h2><p class="fx-small">${esc(r.metric.label)} · same scale for every route</p>
-      <ul class="fx-cmp">${ranked.map(sm => { const x = r.routes.find(y => y.name === sm.name); return `<li class="${sm.name === win ? 'win' : ''}"><div class="fx-cr"><strong>${sm.rank}. ${esc(sm.name)}</strong><span>${sm.p_success}% · likely ${fmtV(sm.p50, u)}</span></div>${rangeBar(sm, u, sm.name === win)}<small>Risk ${x.risk} · reward ${x.reward} · ${esc(x.time_label)} · range ${fmtV(sm.p10, u)} to ${fmtV(sm.p90, u)}</small></li>`; }).join('')}</ul>
-      <p class="fx-small">Ranked by the simulation at your current risk appetite (${S.levers.risk_appetite}%). ${S.sim.winner === win ? 'The simulation agrees with Freya’s pick.' : `The simulation currently ranks ${esc(S.sim.winner)} first; Freya’s verdict explains why she backs ${esc(win)}.`}</p>`;
-  }
-  function slEvidence(r) {
-    const all = r.routes.flatMap(x => x.claims.map(c => ({ ...c, route: x.name })));
-    const grp = k => all.filter(c => c.kind === k);
-    const facts = r.facts || [];
-    const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li><span>${esc(c.text)}</span><small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
-    return `<h2>What your data shows</h2>
-      <p class="fx-srcline">${(r.sources_used || []).length ? `<b>Drawn from</b> ${(r.sources_used || []).map(esc).join(' · ')}` : 'No personal data connected'}</p>
-      ${sec('fact', 'Facts from your data', grp('fact'))}
-      ${facts.length ? `<details class="fx-facts"><summary>The ${facts.length} data points used</summary><ul>${facts.map(f => `<li><b>${esc(f.id)}</b> ${esc(f.text)}<small>${esc(f.source)}</small></li>`).join('')}</ul></details>` : ''}
-      <p class="fx-small">${esc(r.disclaimer)}</p>`;
-  }
-  function slEvidence2(r) {
-    const all = r.routes.flatMap(x => x.claims.map(c => ({ ...c, route: x.name }))), grp = k => all.filter(c => c.kind === k);
-    const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li><span>${esc(c.text)}</span><small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
-    const body = sec('assumption', 'Assumptions', grp('assumption')) + sec('opinion', 'Freya’s opinion', grp('opinion')) + sec('general', 'General knowledge', grp('general'));
-    return `<h2>What I assume and think</h2>${body || '<p class="fx-small">No assumptions or opinions: every claim here comes from your data.</p>'}
-      ${(r.missing || []).length ? `<div class="fx-eg miss"><p class="fx-k2">Not available (so not used)</p><ul>${r.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}`;
-  }
-  function slLevers(r) {
-    const kv = r.key_variables || [];
-    return `<h2>What would change the picture</h2><p class="fx-small">Ask Freya “what if…” and she re-runs ${fmtN(S.sim.runs_total)} futures live.</p>
-      ${kv.length ? `<ul class="fx-kv">${kv.map(k => `<li><strong>${esc(k.label)}</strong><span>${esc(fmtL(k.from, k.unit))} → ${esc(fmtL(k.to, k.unit))}: ${k.p_low}% → ${k.p_high}% of runs work</span></li>`).join('')}</ul>` : ''}
-      <p class="fx-k2">Now · at your numbers</p><div id="fx-lvout" class="fx-lvout">${leverBars()}</div><p class="fx-explain" id="fx-explain" aria-live="polite">${esc(S.lastExplain || '')}</p>`;
-  }
-  const lvTxt = (L, v) => L.unit === '£' ? '£' + fmtN(v) + '/mo' : L.unit === '%' ? (v < 34 ? 'Careful · ' : v > 66 ? 'Bold · ' : 'Balanced · ') + v + '%' : v + (L.unit === 'h' ? ' h/week' : ' months');
-  function leverBars() {
-    const u = S.res.metric.unit, win = S.sim.winner;
-    return `<ul class="fx-cmp">${S.sim.routes.map(sm => `<li class="${sm.name === win ? 'win' : ''}"><div class="fx-cr"><strong>${esc(sm.name)}</strong><span>${sm.p_success}% · ${fmtV(sm.p50, u)}</span></div>${rangeBar(sm, u, sm.name === win)}</li>`).join('')}</ul>`;
-  }
+  const fillSlide = i => { if (i === S.slide) goSlide(i, false); };
+  let mvT = 0; const userMoved = () => { clearTimeout(mvT); mvT = setTimeout(() => { const s = S.slides[S.slide]; ctx(`He moved to page ${S.slide} "${s.title}" himself. Follow him: present this page next.`); }, 500); };
   function rerun(levers, announce) {
     const before = S.sim;
     S.levers = FM.normLevers(levers, S.res.defaults);
     S.sim = FM.simulate(S.res.routes, S.levers, { runs: S.sim.runs_per_route, defaults: S.res.defaults, seed: FM.hash(S.res.question) });
-    const out = $('fx-lvout'); if (out) out.innerHTML = leverBars();
-    FM.LEVERS.forEach(L => { const o = $('fx-o-' + L.key), i = document.querySelector(`[data-lv="${L.key}"]`); if (o) o.textContent = lvTxt(L, S.levers[L.key]); if (i && +i.value !== S.levers[L.key]) i.value = S.levers[L.key]; });
-    if (announce) {
-      const ex = FM.explain(announce === true ? before : announce, S.sim, S.res.metric.unit); S.lastExplain = ex;
-      const e = $('fx-explain'); if (e) e.textContent = ex;
-      // other slides re-render with the new numbers (route slides, comparison, verdict)
-      S.slides.forEach((s, i) => { if (s.k !== 'levers' && s.k !== 'scan') fillSlide(i); });
-      return ex;
-    }
-  }
-
-  const fmtL = (v, u) => u === '£' ? '£' + fmtN(v) : u === '%' ? Math.round(v) + '%' : fmtN(v) + (u === 'h' ? 'h/wk' : u === 'mo' ? ' mo' : '');
-  function slVerdict(r) {
-    const v = r.verdict || {}, sm = simOf(v.route) || {}, u = r.metric.unit;
-    return `<div class="fx-win"><p class="fx-k">The strongest route on the evidence</p><h2>${esc(v.route)}</h2><p class="fx-stat">${Q() ? '<span class="fx-qual">Qualitative read</span> · ' : ''}${!Q() && sm.p_success != null ? `<b>${sm.p_success}%</b> of simulated runs work out · likely <b>${fmtV(sm.p50, u)}</b> · ` : ''}${esc(v.confidence)} confidence</p></div>
-      <p class="fx-lead">${esc(v.why)}</p>
-      ${!Q() && S.sim.winner !== v.route ? `<p class="fx-warn">At these lever settings the simulation ranks ${esc(S.sim.winner)} first. That is the honest model result; Freya’s pick weighs things the numbers can’t.</p>` : ''}
-      ${r.reality_check ? `<p class="fx-warn"><b>Reality check:</b> ${esc(r.reality_check)}</p>` : ''}
-      ${(r.key_variables || []).length ? `<p class="fx-k2">What moves this most</p><ul class="fx-kv">${r.key_variables.map(k => `<li><strong>${esc(k.label)}</strong><span>${esc(fmtL(k.from, k.unit))} → ${esc(fmtL(k.to, k.unit))}: ${k.p_low}% → ${k.p_high}% of runs work</span></li>`).join('')}</ul><p class="fx-small">Measured by re-running the simulation with each lever lower and higher.</p>` : ''}
-      <p class="fx-k2">First three steps</p><ol class="fx-steps">${(v.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
-      <p class="fx-small"><b>Would change my mind:</b> ${esc(v.would_change)}</p>
-      <div class="fx-save" id="fx-save">${saveBlock()}</div>`;
+    if (announce) { const ex = FM.explain(announce === true ? before : announce, S.sim, S.res.metric.unit); S.lastExplain = ex; fillSlide(S.slide); return ex; }
+    fillSlide(S.slide);
   }
   function saveBlock() {
     const r = S.res, v = r.verdict || {};
@@ -565,12 +507,12 @@
     syncVoice();
   }
   function syncVoice() {
-    const s = $('fx-vs'), orb = $('orb'); if (!s || !orb) return;
+    narrLabel(); const s = $('fx-vs'), orb = $('orb'); if (!s || !orb) return;
     const st = orb.dataset.state; s.textContent = st === 'speaking' ? 'Freya is speaking' : st === 'listening' ? 'Freya is listening' : st === 'connecting' ? 'Freya is joining…' : 'Freya is thinking…';
     $('fx-voice').dataset.state = st;
-    // In the deck the live status lives in the control bar (one compact line), not in a separate bar above the slide.
-    const n = $('fx-narr'); if (n && voiceLive()) { const w = { speaking: 'Speaking', listening: 'Listening', connecting: 'Joining…' }[st] || 'Thinking…'; n.textContent = w; n.setAttribute('aria-label', `Freya is ${w.toLowerCase()}. Tap to end the presentation`); n.dataset.live = st; }
   }
+  // leaving the Futures page (nav, Freya, back button) always takes the presentation bar away and brings the nav back
+  new MutationObserver(() => { if (body.dataset.neuroPage !== 'futures') leavePresent(); else if (S.stage === 'deck' && $('pz') && $('pz-bar') && $('pz-bar').hidden) deckView($('fx-body')); }).observe(body, { attributes: true, attributeFilter: ['data-neuro-page'] });
   new MutationObserver(syncVoice).observe(document.getElementById('orb') || document.body, { attributes: true, attributeFilter: ['data-state'] });
 
   // Tool calls from the Futures-mode voice session.
@@ -638,13 +580,13 @@
   }
   // Screen awareness: the slide he is looking at, not the whole deck.
   function screen() {
-    if (S.stage === 'deck') { const s = S.slides[S.slide], el = $('fx-s' + S.slide); return { label: `Futures presentation, slide ${S.slide} of ${S.slides.length - 1}: ${s.title}`, el }; }
+    if (S.stage === 'deck') { const s = S.slides[S.slide]; return { label: `Futures presentation, page ${S.slide} of ${S.slides.length - 1}: ${s.title}`, el: $('pz') }; }
     return { label: 'Futures (' + ({ home: 'ask a decision', clarify: "Freya's questions", building: 'looking across the futures', history: 'history', legacy: 'an earlier future' }[S.stage] || S.stage) + ')', el: $('fx-body') };
   }
   window.freyaFutures = {
     render, tool, startVoice, screen,
     voiceStarted: () => { voiceBar(); const t = $('fx-talk'); if (t) t.hidden = true; const c = $('fx-cvoice'); if (c) c.hidden = true; },
-    voiceEnded: () => { S.autoDone = true; const v = $('fx-voice'); if (v) { v.hidden = true; delete v.dataset.built; v.innerHTML = ''; } body.classList.remove('fx-live'); const n = $('fx-narr'); if (n) { n.textContent = 'Present'; n.setAttribute('aria-label', 'Have Freya present this'); delete n.dataset.live; } },
+    voiceEnded: () => { S.autoDone = true; const v = $('fx-voice'); if (v) { v.hidden = true; delete v.dataset.built; v.innerHTML = ''; } body.classList.remove('fx-live'); narrLabel(); },
     open: (q, opts) => { if (window.freyaNeuro) freyaNeuro.go('futures'); if (q) S.q = q; if (opts && opts.voice) startVoice(q); else if (q && opts && opts.ask) ask(q); },
     showResult: r => { if (window.freyaNeuro) freyaNeuro.go('futures'); load(r); },
     state: () => S

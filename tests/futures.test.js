@@ -67,8 +67,8 @@ test('analyse: fake facts are downgraded, real ones carry evidence, runs are rea
   require('fs').writeFileSync('/tmp/futures-fixture.json', JSON.stringify(r));
   const L = await F.list(); assert.equal(L.lifetime_simulated, r.simulated_futures); assert.equal(L.items[0].v, 2);
   F._setGen(async () => ({ routes: [] }));
-  const qr = await F.analyse({ question: 'Should I go freelance?' });
-  assert.equal(qr.ok, true); assert.equal(qr.quick, true, 'empty engine -> labelled quick read, not a fake full result'); assert.equal(qr.qualitative, true); assert.equal(qr.simulated_futures, 0);
+  const nq = T.neuro_futures.length; let qe = null; try { await F.analyse({ question: 'Should I go freelance?' }); } catch (e) { qe = e; }
+  assert.ok(qe && qe.message === 'engine_timeout' && qe.permanent, 'empty engine -> an honest failure, never stand-in routes'); assert.equal(T.neuro_futures.length, nq, 'nothing saved');
 });
 test('thin data: qualitative result, no chances, no counted runs, no invented % claims', async () => {
   const n0 = (T.neuro_futures || []).length;
@@ -84,13 +84,19 @@ test('thin data: qualitative result, no chances, no counted runs, no invented % 
   assert.equal(T.neuro_futures.length, n0 + 1);
   const L = await F.list(); assert.equal(L.lifetime_simulated, T.neuro_futures.reduce((s, x) => s + ((x.result || {}).simulated_futures || 0), 0), 'counter = sum of genuinely stored runs');
 });
-test('REGRESSION prod loop: a failing engine never sends him back to questions; full, brief, then a quick read', async () => {
+test('REGRESSION prod loop: a failing engine never sends him back to questions and never invents generic routes', async () => {
   const n0 = T.neuro_futures.length; let calls = 0; const opts = [];
   F._setGen(async (parts, schema, o) => { calls++; opts.push(o); if (calls === 1) throw new Error('timeout'); return 'not json'; });
-  const r = await F.analyse({ question: 'Should I learn piano?', answers: [{ q: 'Where are you with this right now?', a: 'Just an idea' }] });
-  assert.equal(r.ok, true); assert.ok(!r.need_more, 'never need_more'); assert.ok(r.routes.length >= 3, 'a presentation'); assert.equal(r.quick, true); assert.equal(r.qualitative, true);
-  assert.equal(calls, 2, 'full then brief'); assert.ok(opts[0].maxTokens >= 12000, 'room for the whole analysis'); assert.ok(/Just an idea/.test(r.verdict.why), 'quick read uses his words');
-  assert.ok(!/\d+\s*%/.test(JSON.stringify(r.routes)), 'no numbers in a quick read'); assert.equal(T.neuro_futures.length, n0 + 1, 'saved so he can come back to it');
+  let err = null; try { await F.analyse({ question: 'Should I learn piano?', answers: [{ q: 'Where are you with this right now?', a: 'Just an idea' }] }); } catch (e) { err = e; }
+  assert.ok(err && err.message === 'engine_timeout', 'reported as a failure (the UI offers Try again; answers are kept)');
+  assert.equal(calls, 2, 'full then brief'); assert.ok(opts[0].maxTokens >= 12000, 'room for the whole analysis');
+  assert.equal(T.neuro_futures.length, n0, 'no stand-in result saved');
+  // task phases: slim then brief hand over (retryable); only the third attempt gives up
+  calls = 0; F._setGen(async () => { calls++; throw new Error('timeout'); });
+  for (const [att, msg, perm] of [[0, 'full_model_timeout', undefined], [1, 'brief_model_timeout', undefined], [2, 'engine_timeout', true]]) {
+    let e2 = null; try { await F.analyse({ question: 'Should I learn piano?' }, null, { attempts: att }); } catch (e) { e2 = e; }
+    assert.equal(e2 && e2.message, msg); assert.equal(e2.permanent, perm);
+  }
   calls = 0; F._setGen(async (parts, schema) => { calls++; return calls === 1 ? { routes: null, scanned: 5 } : FAKE([]); });
   const ok2 = await F.analyse({ question: 'Should I learn piano?', answers: [] }); assert.equal(ok2.ok, true, 'malformed first answer recovered on retry');
   F._setGen(async () => { throw new Error('down'); });

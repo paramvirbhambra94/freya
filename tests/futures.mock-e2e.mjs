@@ -133,60 +133,58 @@ await shot('gather');
 await emit({ toolCall: { functionCalls: [{ id: 'b1', name: 'futures_build', args: { question: 'Should I go freelance or stay employed?', answers: [{ q: 'Hours a week?', a: '15 a week' }] } }] } });
 await p.waitForSelector('.fx-building', { timeout: 3000 }).catch(() => {}); ok('building: progress shown', await p.isVisible('.fx-building').catch(() => false));
 await shot('building');
-await p.waitForSelector('#fx-track', { timeout: 8000 });
+await p.waitForSelector('#pz', { timeout: 8000 });
 const an = posts.find(x => x.action === 'analyse_start'); ok('analyse: spoken answers sent with the question', an && an.answers && an.answers[0].a === '15 a week', an);
 await p.waitForTimeout(400);
 const b1r = JSON.parse(await lastResp('b1') || '{}'); ok('build: returns at once (background) with an engagement rule', b1r.started && b1r.background && /stay quiet/.test(b1r.rule || ''), b1r);
-await p.waitForTimeout(900); const b1 = await cueData() || {}; ok('build: slides returned for Freya to present', (b1.slides || []).length === 13, b1.slides && b1.slides.length);
-const slides = await p.$$eval('#fx-track > .fx-slide', s => s.map(x => x.dataset.k));
-ok('deck: scan → narrowing → 3 routes (each + why) → compare → evidence (2) → what-if → verdict', slides.length === 13 && slides.join() === 'scan,narrow,route,routewhy,route,routewhy,route,routewhy,compare,evidence,evidence2,levers,verdict', slides);
-ok('deck: no sliders or radio buttons anywhere', !(await p.$('#fx-track input')));
+const pages = await p.evaluate(() => window.freyaFutures.state().slides.map(s => s.k));
+await p.waitForTimeout(900); const b1 = await cueData() || {}; ok('build: pages returned for Freya to present', (b1.slides || []).length === pages.length && pages.length >= 13, b1.slides && b1.slides.length);
+ok('presentation: scan → routes (each: outcome, what it takes, why) → compare → evidence → what-if → verdict', pages[0] === 'scan' && pages.includes('route') && pages.includes('demands') && pages.includes('claims') && pages.includes('compare') && pages.includes('evidence') && pages.includes('levers') && pages[pages.length - 1] === 'verdict', pages);
+ok('presentation: no sliders, radios, carousels or slide tracks', !(await p.$('#pz input')) && !(await p.$('#fx-track, .fx-slide, .fx-prog')));
+ok('presentation: main navigation hidden, own control bar shown', !(await p.isVisible('#n-nav')) && await p.isVisible('#pz-bar'));
 await shot('deck-0');
-ok('deck: scan tree shows dropped routes', (await p.$$('.fx-tree li.drop')).length >= 1);
-await emit({ toolCall: { functionCalls: [{ id: 't1', name: 'futures_slide', args: { index: 2 } }] } }); await p.waitForTimeout(900);
-ok('Freya drives: futures_slide moves the deck', /^3 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
+ok('scan: dropped routes listed', /Dropped/.test(await p.textContent('#pz-body')));
+const allText = () => p.evaluate(async () => { const S = window.freyaFutures.state(), cur = S.slide, out = []; for (let i = 0; i < S.slides.length; i++) { await window.freyaFutures.tool('futures_slide', { index: i }); out.push(document.getElementById('pz').textContent); } await window.freyaFutures.tool('futures_slide', { index: cur }); return out.join(' '); });
+const ri = pages.indexOf('route');
+await emit({ toolCall: { functionCalls: [{ id: 't1', name: 'futures_slide', args: { index: ri } }] } }); await p.waitForTimeout(900);
+ok('Freya drives: futures_slide moves the presentation', new RegExp('^Page ' + (ri + 1) + ' of').test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
 await shot('deck-route');
-const rs = await p.$('#fx-s2');
-ok('route: tiles risk/reward/time/runs', (await rs.$$('.fx-tiles > div')).length === 4);
-ok('route: outcome range with uncertainty (p10-p90 band + histogram)', !!(await rs.$('.fx-range .band')) && !!(await rs.$('.fx-hist')));
-const rw = await p.$('#fx-s3');
-const kinds = await rw.$$eval('.fx-claim', c => c.map(x => x.className.replace('fx-claim', '').trim()));
-ok('claims: fact / assumption / opinion visually separate', ['fact', 'assumption', 'opinion'].every(k => kinds.includes(k)), kinds);
-ok('claims: every fact shows sources', await rw.$$eval('.fx-claim.fact', c => c.every(x => x.querySelector('.fx-src span:not(.none)'))));
-// the user can still go back / forward themselves (interrupt), she follows
-await p.click('#fx-prev'); await p.waitForTimeout(600); ok('user can revisit a slide', /^2 \//.test(await p.textContent('#fx-pos')));
-const swipe = dx => p.evaluate(dx => { const t = document.getElementById('fx-track'); const r = t.getBoundingClientRect(); const mk = x => new Touch({ identifier: 1, target: t, clientX: x, clientY: r.top + 100 }); const x0 = r.left + r.width / 2; t.dispatchEvent(new TouchEvent('touchstart', { changedTouches: [mk(x0)], bubbles: true })); t.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mk(x0 + dx)], bubbles: true })); }, dx);
-await swipe(-140); await p.waitForTimeout(600); ok('swipe: swiping left moves to the next slide', /^3 \//.test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
-ok('deck: only the active slide is rendered (no bleed-through)', await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].filter(s => getComputedStyle(s).display !== 'none').length === 1));
+const rt = await p.textContent('#pz-body');
+ok('route: risk, reward, time and runs that work, with the likely range', /Risk/.test(rt) && /Reward/.test(rt) && /Time/.test(rt) && /Runs that work/.test(rt) && /bad case .* likely .* good case/i.test(rt), rt.slice(0, 200));
+const ci = pages.indexOf('claims'); await emit({ toolCall: { functionCalls: [{ id: 't1b', name: 'futures_slide', args: { index: ci } }] } }); await p.waitForTimeout(600);
+const ct = await allText();
+ok('claims: fact / assumption / opinion labelled', /Fact from your data/.test(ct) && /Assumption/.test(ct) && /Freya's judgement/.test(ct));
+ok('claims: facts show sources', /Source:/.test(ct));
+await p.click('#fx-prev'); await p.waitForTimeout(400); ok('user can go back a page', new RegExp('^Page ' + ci + ' of').test(await p.textContent('#fx-pos')), await p.textContent('#fx-pos'));
+await p.click('#fx-next'); await p.waitForTimeout(400); ok('user can go forward a page', new RegExp('^Page ' + (ci + 1) + ' of').test(await p.textContent('#fx-pos')));
 await emit({ toolCall: { functionCalls: [{ id: 't2', name: 'futures_lever', args: { lever: 'hours_per_week', value: 40 } }] } }); await p.waitForTimeout(1200);
 const r2 = JSON.parse(await lastResp('t2') || '{}'); ok('what-if by voice: real run count + explanation', r2.futures_simulated_now > 0 && r2.changed, r2);
 ok('what-if: lifetime counter not inflated by re-runs', (await p.textContent('#fx-count')) === cnt.replace(/\s/g, '') || /9,000|12,000|\d/.test(await p.textContent('#fx-count')));
 await shot('deck-levers');
-await emit({ toolCall: { functionCalls: [{ id: 't4', name: 'futures_slide', args: { index: 12 } }] } }); await p.waitForTimeout(900);
+await emit({ toolCall: { functionCalls: [{ id: 't4', name: 'futures_slide', args: { index: pages.length - 1 } }] } }); await p.waitForTimeout(900);
 await shot('deck-verdict');
-ok('verdict: route, why, 3 steps, what would change her mind', !!(await p.$('.fx-win')) && (await p.$$('.fx-steps li')).length === 3 && /Would change my mind/.test(await p.textContent('#fx-s12')));
-ok('verdict: reality check + key variables from the sensitivity runs', /Reality check/.test(await p.textContent('#fx-s12')) && (await p.$$('#fx-s12 .fx-kv li')).length === 2);
-ok('verdict: never says "chance" as a promise', /of simulated runs work out/.test(await p.textContent('.fx-win')));
+const vt = await p.textContent('#pz-body');
+ok('verdict: route, why, steps, what would change her mind', (await p.$$('#pz-body ol.pz-bul li')).length === 3 && /Would change my mind/.test(vt));
+ok('verdict: reality check shown', /Reality check/.test(vt));
+ok('verdict: never says "chance" as a promise', /of simulated runs work out/.test(vt));
 await emit({ toolCall: { functionCalls: [{ id: 's1', name: 'futures_save', args: {} }] } }); await p.waitForTimeout(900);
 const sv = posts.find(x => x.action === 'save'); ok('save by voice: Freya\'s route + live levers sent', sv && sv.chosen === 'Freelance on the side' && sv.levers.hours_per_week === 40, sv);
 const s1 = JSON.parse(await lastResp('s1') || '{}'); ok('save: steps + monitoring returned for Freya to confirm', s1.saved && s1.monitoring, s1);
-ok('save: live status + re-think trigger shown', await p.isVisible('.fx-tracking') && /re-thinks this if/i.test(await p.textContent('#fx-s12')));
+ok('save: live status + re-think trigger shown', await p.isVisible('.fx-tracking') && /re-thinks this if/i.test(await p.textContent('#pz-body')));
 await shot('deck-saved');
 await emit({ toolCall: { functionCalls: [{ id: 't3', name: 'futures_history', args: {} }] } }); await p.waitForTimeout(700);
 ok('voice: history tool lists futures', /Freelance|freelance/.test(await lastResp('t3') || ''));
 // ---- thin data -> qualitative, no numbers ----
 globalThis.__ANALYSE = 'qual';
 await emit({ toolCall: { functionCalls: [{ id: 'q2', name: 'futures_build', args: { question: 'Should I start a podcast?', answers: [{ q: 'Where are you now?', a: 'just an idea' }] } }] } });
-await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(500);
+await p.waitForFunction(() => { const S = window.freyaFutures.state(); return S.res && S.res.qualitative && document.getElementById('pz'); }, null, { timeout: 8000 }); await p.waitForTimeout(500);
 await p.waitForTimeout(900); const q2 = await cueData() || {}; ok('thin: qualitative result flagged for Freya', !!q2.QUALITATIVE, Object.keys(q2));
-const deckTxt = await p.evaluate(() => [...document.querySelectorAll('.fx-slide')].map(s => s.textContent).join(' '));
-ok('thin: no percentages, chances or simulated counts on any slide', !/\d+(\.\d+)?\s*%|\bchance of\b|of simulated runs|[\d,]+ futures simulated/i.test(deckTxt), (deckTxt.match(/.{20}(\d+%|chance of|simulated).{20}/i) || [''])[0]);
+const deckTxt = await allText();
+ok('thin: no percentages, chances or simulated counts on any page', !/\d+(\.\d+)?\s*%|\bchance of\b|of simulated runs|[\d,]+ futures simulated/i.test(deckTxt), (deckTxt.match(/.{20}(\d+%|chance of|simulated).{20}/i) || [''])[0]);
 ok('thin: labelled as qualitative', /Qualitative/i.test(deckTxt));
-ok('thin: no what-if slide without numbers', !(await p.$('.fx-slide[data-k="levers"]')));
+ok('thin: no what-if page without numbers', !(await p.evaluate(() => window.freyaFutures.state().slides.some(s => s.k === 'levers'))));
 await shot('deck-qual');
-await p.click('#fx-next'); await p.click('#fx-next'); await p.waitForTimeout(700); await shot('qual-route');
-ok('thin: route tiles use words, not numbers', /Low|Medium|High/.test(await p.textContent('#fx-s2 .fx-tiles')) && !/\d+%/.test(await p.textContent('#fx-s2')));
-await p.evaluate(() => document.querySelector('.fx-prog [data-go]:last-child').click()); await p.waitForTimeout(700); await shot('qual-verdict');
+ok('thin: routes described in words, not numbers', /Low|Medium|High/.test(deckTxt));
 // ---- REGRESSION (prod loop 29 Nov): asked/answered tracked, never re-asked, capped at 3, always ends in a presentation ----
 globalThis.__CLAR = 'loop';
 await emit({ toolCall: { functionCalls: [{ id: 'l1', name: 'futures_prepare', args: { question: 'Should I marry my partner abroad in 2027?' } }] } }); await p.waitForTimeout(900);
@@ -206,27 +204,27 @@ const cueR = await p.evaluate(() => (window.__sent.filter(m => m.realtimeInput &
 ok('loop: tapping "show me" in a call tells Freya to present now', !!cueR, cueR);
 globalThis.__ANALYSE = 'quick';
 await emit({ toolCall: { functionCalls: [{ id: 'l4', name: 'futures_build', args: { question: 'Should I marry my partner abroad in 2027?', answers: [{ q: 'How much could you put aside each month?', a: '1,000 from December' }] } }] } });
-await p.waitForSelector('#fx-track', { timeout: 8000 }); await p.waitForTimeout(400);
+await p.waitForSelector('#pz', { timeout: 8000 }); await p.waitForTimeout(400);
 await p.waitForTimeout(900); const l4 = await cueData() || {}; ok('loop: engine fallback still shows a presentation (quick read flagged)', l4.shown_on_screen && !!l4.QUICK_READ && !!l4.QUALITATIVE, Object.keys(l4));
 const an4 = posts.filter(x => x.action === 'analyse_start').pop(); ok('loop: every answer so far is sent (merged, no duplicates)', an4 && an4.answers.length === 2 && an4.answers.some(a => /Just an idea/.test(a.a)), an4 && an4.answers);
 globalThis.__ANALYSE = 'slowfull';
 const runs0 = posts.filter(x => x.action === 'task_run').length;
 await emit({ toolCall: { functionCalls: [{ id: 'sf1', name: 'futures_build', args: { question: 'Should I move to Leeds?', answers: [] } }] } });
-await p.waitForSelector('#fx-track', { timeout: 12000 }).catch(() => {});
-ok('handover: full-model timeout is picked up by a second run and the deck still appears', posts.filter(x => x.action === 'task_run').length - runs0 === 2 && await p.isVisible('#fx-track'), posts.filter(x => x.action === 'task_run').length - runs0);
+await p.waitForSelector('#pz', { timeout: 12000 }).catch(() => {});
+ok('handover: full-model timeout is picked up by a second run and the deck still appears', posts.filter(x => x.action === 'task_run').length - runs0 === 2 && await p.isVisible('#pz'), posts.filter(x => x.action === 'task_run').length - runs0);
 globalThis.__CLAR = '';
 globalThis.__ANALYSE = 'full';
-{ const inDeck = !(await p.isVisible('#fx-vend')); // in the deck the live state and End sit in the control bar (#fx-narr)
-  await p.click(inDeck ? '#fx-narr' : '#fx-vend'); await p.waitForTimeout(600);
-  ok('voice: End closes the voice session', !(await p.isVisible('#fx-voice')) && (await p.textContent('#fx-narr').catch(() => 'Present')).trim() === 'Present'); }
+{ await p.click('#fx-narr'); await p.waitForTimeout(600); // Pause: ends the voice turn, keeps the page
+  ok('voice: Pause stops Freya and offers Resume on the same page', !(await p.isVisible('#fx-voice')) && (await p.textContent('#fx-narr')).trim() === 'Resume'); }
 // ---- home + due + check-in ----
-await p.click('#n-nav [data-page="home"]'); await p.waitForTimeout(1200);
+await p.evaluate(() => window.freyaNeuro.go('home')); await p.waitForTimeout(1200); // e.g. Freya takes him to Home mid-presentation
+ok('leaving Futures mid-presentation brings the main navigation back', await p.isVisible('#n-nav') && !(await p.isVisible('#pz-bar')));
 ok('home: due tag shows the check-in', /due|check/i.test(await p.textContent('#nx-futdue').catch(() => '')), await p.textContent('#nx-futdue').catch(() => 'none'));
 await p.click('#nx-fut-open'); await p.waitForTimeout(1500);
 ok('home CTA opens Futures', await p.evaluate(() => document.body.dataset.neuroPage) === 'futures');
-ok('futures: returning resumes where Freya left off', await p.isVisible('.fx-gather') || await p.isVisible('#fx-track'));
+ok('futures: returning resumes where Freya left off', await p.isVisible('.fx-gather') || await p.isVisible('#pz'));
 // ---- Futures Bank on the Futures home ----
-await p.evaluate(() => { const S = window.freyaFutures.state(); S.bank = null; S.stage = 'home'; window.freyaFutures.render && 0; document.getElementById('fx-back') && document.getElementById('fx-back').click(); });
+await p.evaluate(() => { const S = window.freyaFutures.state(); S.bank = null; S.stage = 'home'; window.freyaFutures.render && 0; const x = document.getElementById('pz-exit') || document.getElementById('fx-back'); x && x.click(); });
 await p.waitForSelector('.fx-bank .fx-slot.on', { timeout: 5000 }).catch(() => {});
 ok('bank: Your Futures shows active slot with real progress', /1 of 3 active/.test(await p.textContent('.fx-bank')) && /33%/.test(await p.textContent('.fx-slot.on')), await p.textContent('.fx-bank').catch(() => ''));
 ok('bank: two free slots shown', (await p.$$('.fx-slot:not(.on)')).length === 2);
@@ -241,7 +239,7 @@ ok('check-in: a conversation, not a form', !(await p.$('.fx-sheet')) && !!ckc &&
 ok('check-in: Freya opens by asking how it is going', ckc && /check-in/.test(ckc.text), ckc && ckc.text);
 await emit({ toolCall: { functionCalls: [{ id: 'c1', name: 'futures_checkin', args: { status: 'behind', actual_value: 1200, note: 'slow month' } }] } }); await p.waitForTimeout(900);
 const ck = posts.find(x => x.action === 'checkin'); ok('check-in: status + actual + note recorded from what was said', ck && ck.status === 'behind' && +ck.actual_value === 1200 && ck.note === 'slow month', ck);
-await p.click(await p.isVisible('#fx-vend') ? '#fx-vend' : '#fx-narr', { timeout: 3000 }).catch(() => {}); await p.waitForTimeout(500);
+await p.click(await p.isVisible('#fx-vend') ? '#fx-vend' : '#fx-narr', { timeout: 3000 }).catch(() => {}); await p.click('#pz-exit', { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500);
 // legacy run reopens
 await p.click('#fx-back').catch(() => {}); await p.waitForTimeout(800);
 const leg = await p.$('[data-fid="33333333-3333-3333-3333-333333333333"]'); if (leg) { await leg.click(); await p.waitForTimeout(1200); }
