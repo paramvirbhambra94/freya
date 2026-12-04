@@ -777,7 +777,7 @@
         <p class="nx-small">No background recording. Freya never keeps raw audio, pauses in Private and Salah, and everything she learns is in Vault, where you can correct or delete it.</p>
         ${APPX ? `<button class="ghost nx-wide" id="nx-listen-setup">Phone listening setup</button><p class="nx-small" id="nx-listen-state"></p>` : ''}</section>
       <section class="nx-card"><div class="nx-card-h"><h2>Guest chat</h2></div><p class="nx-small">Freya answers only you. Let someone talk to her for a few minutes; they get none of your private information.</p><form id="nx-gf" class="nx-inline"><input maxlength="40" placeholder="Their name" id="nx-gn" aria-label="Guest's name"><button>Allow</button></form></section>
-      ${isOwner() && U() ? `<section class="nx-card" id="nx-testers"><div class="nx-card-h"><h2>Testers</h2><span class="nx-tag">Owner</span></div><p class="nx-small">Invite someone to their own separate account. They see none of your data, and owner-only features (Google, bank, phone awareness) stay yours.</p><form id="nx-invf" class="nx-inline"><input maxlength="60" placeholder="Their name" id="nx-invn" aria-label="Tester's name" autocomplete="off"><button>Invite a tester</button></form><div id="nx-invout"></div><div id="nx-users"><p class="nx-load">Loading…</p></div></section>` : ''}
+      ${isOwner() && U() ? `<section class="nx-card" id="nx-testers"><button class="nx-tmrow" id="nx-tm-open" type="button"><span><strong>Tester Management</strong><small>Invite, suspend, restore or permanently delete tester accounts.</small></span><b aria-hidden="true">›</b></button></section>` : ''}
       <section class="nx-card"><div class="nx-card-h"><h2>What Freya may do</h2><span class="nx-tag">Deny by default</span></div><div id="nx-auth"><p class="nx-load">Loading…</p></div></section>
       <section class="nx-card"><div class="nx-card-h"><h2>Device</h2></div><div class="nx-list">
         ${isOwner() ? `<button id="n-native"><strong>Android settings</strong><small>Wake word, listening and permissions</small></button>` : ''}
@@ -815,20 +815,63 @@
     $('nx-invc').onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(r.link) : Promise.reject()).then(() => say('Link copied')).catch(() => { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents($('nx-invl')); sel.removeAllRanges(); sel.addRange(rg); say('Select and copy the link'); }); };
     if ($('nx-invs')) $('nx-invs').onclick = () => navigator.share({ title: 'Neuro invite', text: `Your invite to try Neuro (works once, until ${ukShort(r.expires_at)} UK time):`, url: r.link }).catch(() => {});
   }
-  async function testersCard() {
-    const f = $('nx-invf');
-    if (f) f.onsubmit = async e => { e.preventDefault(); const n = $('nx-invn').value.trim(); if (!n) return say('Add their name'); const b = f.querySelector('button'); b.disabled = true; try { const r = await authApi('invite-create', { name: n }); $('nx-invn').value = ''; showLink(r); listUsers(); } catch (x) { say(x.message); } finally { b.disabled = false; } };
-    listUsers();
+  // ---------------- Tester Management (owner only) ----------------
+  let tmFilter = 'all', tmSel = new Set();
+  async function testersCard() { const o = $('nx-tm-open'); if (o) o.onclick = openTesters; }
+  function openTesters() {
+    tmSel = new Set();
+    openSheet('Tester Management', `<div id="tm-counts" class="tm-counts"></div>
+      <div class="tm-filters" role="tablist">${[['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive'], ['suspended', 'Suspended'], ['pending', 'Pending'], ['leftover', 'Leftover Data']].map(([k, l]) => `<button type="button" class="chip${k === tmFilter ? ' on' : ''}" data-tmf="${k}">${l}</button>`).join('')}</div>
+      <form id="nx-invf" class="nx-inline"><input maxlength="60" placeholder="Their name" id="nx-invn" aria-label="Tester's name" autocomplete="off"><button>Invite Tester</button></form><div id="nx-invout"></div>
+      <div id="nx-users"><p class="nx-load">Loading…</p></div>
+      <div id="tm-confirm" class="tm-confirm" hidden></div><div class="tm-bulk"><button type="button" class="danger" id="tm-bulk" disabled>Delete Selected (0)</button></div>`, el => {
+      el.querySelectorAll('[data-tmf]').forEach(b => b.onclick = () => { tmFilter = b.dataset.tmf; el.querySelectorAll('[data-tmf]').forEach(x => x.classList.toggle('on', x === b)); listUsers(); });
+      const f = $('nx-invf');
+      f.onsubmit = async e => { e.preventDefault(); const n = $('nx-invn').value.trim(); if (!n) return say('Add their name'); const b = f.querySelector('button'); b.disabled = true; try { const r = await authApi('invite-create', { name: n }); $('nx-invn').value = ''; showLink(r); listUsers(); } catch (x) { say(x.message); } finally { b.disabled = false; } };
+      $('tm-bulk').onclick = () => deleteAccounts([...tmSel]);
+      listUsers();
+    });
+  }
+  function deleteAccounts(ids) {
+    const box = $('tm-confirm'); if (!ids.length || !box) return;
+    box.hidden = false;
+    box.innerHTML = `<p><strong>Permanently delete ${ids.length === 1 ? 'this account' : ids.length + ' accounts'}?</strong></p><p class="nx-small">All of its data, files, passkeys, sessions and invitations are removed. This cannot be undone. Type DELETE to confirm.</p><input id="tm-type" autocomplete="off" aria-label="Type DELETE to confirm"><div class="tm-acts"><button type="button" class="ghost" id="tm-no">Cancel</button><button type="button" class="danger" id="tm-yes">Permanently Delete</button></div>`;
+    box.scrollIntoView({ block: 'center' });
+    $('tm-no').onclick = () => { box.hidden = true; box.innerHTML = ''; };
+    $('tm-yes').onclick = async () => {
+      if ($('tm-type').value.trim() !== 'DELETE') return say('Type DELETE to confirm');
+      $('tm-yes').disabled = true;
+      try {
+        const r = await authApi('user-delete', { ids, confirm: 'DELETE' });
+        const bad = (r.results || []).filter(x => !x.ok);
+        say(bad.length ? `${bad.length} not fully deleted: ${bad.map(x => x.error + (x.remaining ? ' (' + Object.keys(x.remaining).join(', ') + ')' : '')).join('; ')}` : `Deleted and verified: ${ids.length} account${ids.length > 1 ? 's' : ''}`);
+      } catch (e) { say(e.message); }
+      box.hidden = true; box.innerHTML = ''; tmSel = new Set(); listUsers();
+    };
   }
   async function listUsers() {
     const el = $('nx-users'); if (!el) return;
     try {
       const d = await authApi('users');
-      const people = d.users.filter(u => u.role !== 'owner');
-      const rows = people.map(u => `<li><div><strong>${esc(u.name)}</strong><small>${u.status === 'active' ? 'Active' : 'Switched off'} · ${u.last_sign_in ? 'last in ' + esc(ukShort(u.last_sign_in)) : 'not signed in yet'}${u.voice_today_min != null ? ` · voice today ${u.voice_today_min}/${u.voice_cap_min || 30} min` : ''}</small></div><span>${u.status === 'active' ? `<button class="ghost" data-newlink="${esc(u.id)}">New link</button> <button class="ghost" data-revoke="${esc(u.id)}">Revoke</button>` : `<button class="ghost" data-restore="${esc(u.id)}">Restore</button>`}</span></li>`);
-      const inv = d.invites.filter(i => !i.user_id || !people.some(u => u.id === i.user_id && u.passkeys)).map(i => `<li><div><strong>${esc(i.name)}</strong><small>Invite open · until ${esc(ukShort(i.expires_at))}</small></div><button class="ghost" data-uninvite="${esc(i.id)}">Cancel</button></li>`);
-      el.innerHTML = rows.length || inv.length ? `<ul class="nx-users">${rows.join('')}${inv.join('')}</ul>` : '<p class="nx-small">No testers yet.</p>';
-      el.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => { if (!confirm('Switch this account off? They are signed out straight away. Their data is kept.')) return; try { await authApi('user-revoke', { id: b.dataset.revoke }); listUsers(); } catch (e) { say(e.message); } });
+      const wk = Date.now() - 7 * 864e5;
+      const people = d.users.filter(u => u.role !== 'owner').map(u => ({ ...u, st: u.status === 'active' ? (u.last_sign_in && new Date(u.last_sign_in) > wk ? 'active' : 'inactive') : u.status === 'deleting' ? 'deleting' : 'suspended' }));
+      const pend = d.invites.filter(i => !i.user_id || !people.some(u => u.id === i.user_id && u.passkeys));
+      const n = k => people.filter(u => u.st === k).length;
+      const c = $('tm-counts'); if (c) c.innerHTML = [['Total Testers', people.length], ['Active', n('active') + n('inactive')], ['Suspended', n('suspended')], ['Pending Invitations', pend.length]].map(([l, v]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
+      const show = people.filter(u => tmFilter === 'all' || (tmFilter === 'leftover' ? u.st !== 'active' && u.st !== 'inactive' && u.leftover_tables : u.st === tmFilter));
+      const lab = { active: 'Active', inactive: 'Inactive', suspended: 'Suspended', deleting: 'Deletion Incomplete' };
+      const card = u => `<li class="tm-card"><label class="tm-sel"><input type="checkbox" data-sel="${esc(u.id)}"${tmSel.has(u.id) ? ' checked' : ''} aria-label="Select ${esc(u.name)}"></label><div class="tm-main">
+        <p class="tm-name"><strong>${esc(u.name)}</strong> <span class="nx-tag">${lab[u.st]}</span></p>
+        <small>Joined ${esc(ukShort(u.created_at))} · ${u.last_sign_in ? 'Last active ' + esc(ukShort(u.last_sign_in)) : 'Not signed in yet'}${u.voice_today_min != null ? ` · Voice today ${u.voice_today_min}/${u.voice_cap_min || 30} min` : ''}</small>
+        ${u.st !== 'active' && u.st !== 'inactive' && u.leftover_tables ? `<small class="tm-left">Leftover data in ${u.leftover_tables} table${u.leftover_tables > 1 ? 's' : ''}</small>` : ''}
+        <div class="tm-acts">${u.st === 'active' || u.st === 'inactive' ? `<button class="ghost" data-newlink="${esc(u.id)}">Generate New Invitation</button><button class="ghost" data-revoke="${esc(u.id)}">Suspend Account</button>` : u.st === 'suspended' ? `<button class="ghost" data-restore="${esc(u.id)}">Restore Account</button>` : ''}<button class="ghost danger" data-del="${esc(u.id)}">Permanently Delete Account</button></div></div></li>`;
+      const inv = (tmFilter === 'all' || tmFilter === 'pending') ? pend.map(i => `<li class="tm-card"><div class="tm-main"><p class="tm-name"><strong>${esc(i.name)}</strong> <span class="nx-tag">Pending</span></p><small>Invitation open until ${esc(ukShort(i.expires_at))}</small><div class="tm-acts"><button class="ghost" data-uninvite="${esc(i.id)}">Cancel Invitation</button></div></div></li>`) : [];
+      const rows = tmFilter === 'pending' ? [] : show.map(card);
+      el.innerHTML = rows.length || inv.length ? `<ul class="nx-users tm-list">${rows.join('')}${inv.join('')}</ul>` : '<p class="nx-small">No testers match this filter.</p>';
+      const bulk = () => { const b = $('tm-bulk'); if (b) { b.disabled = !tmSel.size; b.textContent = `Delete Selected (${tmSel.size})`; } }; bulk();
+      el.querySelectorAll('[data-sel]').forEach(x => x.onchange = () => { x.checked ? tmSel.add(x.dataset.sel) : tmSel.delete(x.dataset.sel); bulk(); });
+      el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteAccounts([b.dataset.del]));
+      el.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => { if (!confirm('Suspend this account? They are signed out straight away. Their data is kept.')) return; try { await authApi('user-revoke', { id: b.dataset.revoke }); listUsers(); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => { try { await authApi('user-restore', { id: b.dataset.restore }); listUsers(); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-uninvite]').forEach(b => b.onclick = async () => { try { await authApi('invite-revoke', { id: b.dataset.uninvite }); listUsers(); } catch (e) { say(e.message); } });
       el.querySelectorAll('[data-newlink]').forEach(b => b.onclick = async () => { try { showLink(await authApi('invite-create', { user_id: b.dataset.newlink })); listUsers(); } catch (e) { say(e.message); } });

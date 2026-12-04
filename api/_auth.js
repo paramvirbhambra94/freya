@@ -39,11 +39,20 @@ async function startSession(res, uid) {
 
 // Active users are re-checked (revocation takes effect within ~20s on a warm instance, immediately on a cold one).
 const userCache = new Map();
+const idHash = id => require('crypto').createHash('sha256').update('deleted|' + String(id)).digest('hex');
+let tombCache = { at: 0, v: [] };
+async function deletedHashes() {
+  if (Date.now() - tombCache.at < 20e3) return tombCache.v;
+  const r = await db('app_secrets?select=value&key=eq.deleted_users').catch(() => []);
+  let v = []; try { v = r[0] ? JSON.parse(r[0].value) : []; } catch (e) {}
+  tombCache = { at: Date.now(), v }; return v;
+}
 async function loadUser(id) {
   const hit = userCache.get(id);
   if (hit && Date.now() - hit.at < 20e3) return hit.u;
-  const rows = await db(`app_users?select=id,name,role,status,voice_cap_min&id=eq.${encodeURIComponent(id)}`);
-  const u = rows[0] && rows[0].status === 'active' ? rows[0] : null;
+  const [rows, tomb] = await Promise.all([db(`app_users?select=id,name,role,status,voice_cap_min&id=eq.${encodeURIComponent(id)}`), deletedHashes()]);
+  // Permanently deleted accounts stay locked even if a backup restore brings their row back (tombstone = id hash only).
+  const u = rows[0] && rows[0].status === 'active' && !tomb.includes(idHash(id)) ? rows[0] : null;
   userCache.set(id, { u, at: Date.now() });
   return u;
 }
@@ -88,4 +97,4 @@ async function requireOwner(req, res) {
   res.status(403).json({ error: 'Not available on this account.' });
   return false;
 }
-module.exports = { RP_ID, ORIGINS, sign, unsign, cookies, setCookie, startSession, isAuthed, requireAuth, requireOwner, withUser, resolveUser, firstName, _userCache: userCache };
+module.exports = { idHash, deletedHashes, _tombReset: () => { tombCache.at = 0; }, RP_ID, ORIGINS, sign, unsign, cookies, setCookie, startSession, isAuthed, requireAuth, requireOwner, withUser, resolveUser, firstName, _userCache: userCache };

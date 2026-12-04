@@ -75,6 +75,31 @@ async function storage(path, { method = 'GET', body, json = true, headers: extra
   return r;
 }
 const SUPABASE_URL = URL_;
+// Owner-only account deletion: list (recursively) and remove every object under a tester's own u/<uid>/ prefix.
+// Never touches the owner's paths. Returns the number of objects still present after the pass.
+async function purgeUserStorage(id, { dry = false } = {}) {
+  if (!KEY || !UUID.test(id) || id === OWNER_ID) throw new Error('bad_purge_target');
+  const headers = { apikey: KEY, 'content-type': 'application/json' }; if (KEY.startsWith('eyJ')) headers.authorization = 'Bearer ' + KEY;
+  const buckets = await (await fetch(`${URL_}/storage/v1/bucket`, { headers })).json().catch(() => []);
+  let left = 0, removed = 0;
+  for (const bk of (Array.isArray(buckets) ? buckets : [])) {
+    const files = [], walk = async pre => {
+      for (let off = 0; ; off += 1000) {
+        const r = await fetch(`${URL_}/storage/v1/object/list/${bk.id}`, { method: 'POST', headers, body: JSON.stringify({ prefix: pre, limit: 1000, offset: off }) });
+        const a = r.ok ? await r.json() : []; if (!Array.isArray(a)) break;
+        for (const o of a) { if (o.id) files.push(pre + o.name); else await walk(pre + o.name + '/'); }
+        if (a.length < 1000) break;
+      }
+    };
+    await walk(`u/${id}/`);
+    if (dry) { left += files.length; continue; }
+    for (let i = 0; i < files.length; i += 100) {
+      const r = await fetch(`${URL_}/storage/v1/object/${bk.id}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: files.slice(i, i + 100) }) });
+      if (r.ok) removed += files.slice(i, i + 100).length;
+    }
+  }
+  return { removed, left };
+}
 
 // Storage objects for non-owner users live under u/<uid>/ (the owner's existing paths are unchanged).
 function storagePrefix() { return isOwner() ? '' : 'u/' + uid() + '/'; }
@@ -114,4 +139,4 @@ function london(d = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, y: +p.year, m: +p.month, d: +p.day, hm: `${p.hour}:${p.minute}`, min: (+p.hour) * 60 + (+p.minute), weekday: p.weekday };
 }
 
-module.exports = { als, OWNER_ID, current, runAs, ownerCtx, uid, isOwner, assertOwner, storagePrefix, storageAllowed, _scope: scope, db, storage, SUPABASE_URL, configured, getProfile, setProfile, readBody, clip, getSecret, setSecret, london };
+module.exports = { purgeUserStorage, SCOPED, als, OWNER_ID, current, runAs, ownerCtx, uid, isOwner, assertOwner, storagePrefix, storageAllowed, _scope: scope, db, storage, SUPABASE_URL, configured, getProfile, setProfile, readBody, clip, getSecret, setSecret, london };

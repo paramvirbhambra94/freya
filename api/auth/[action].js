@@ -2,8 +2,8 @@
 // Testers join only through a one-time, expiring invite link the owner creates in Settings; each gets their own
 // account (app_users) and their own passkey, and every data read/write is scoped to them (see _db.js).
 const crypto = require('crypto');
-const { db, configured, readBody, setSecret, current, OWNER_ID, clip, runAs } = require('../_db');
-const { RP_ID, ORIGINS, sign, unsign, cookies, setCookie, startSession, withUser, firstName, _userCache } = require('../_auth');
+const { db, configured, readBody, setSecret, current, OWNER_ID, clip, runAs, SCOPED, purgeUserStorage } = require('../_db');
+const { RP_ID, ORIGINS, sign, unsign, cookies, setCookie, startSession, withUser, firstName, _userCache, idHash, deletedHashes, _tombReset } = require('../_auth');
 
 const sha = s => crypto.createHash('sha256').update(String(s).replace(/[^A-Z0-9]/gi, '').toUpperCase()).digest('hex');
 const tokHash = t => crypto.createHash('sha256').update('invite|' + String(t)).digest('hex');
@@ -27,6 +27,49 @@ const me = () => current() || {};
 const authed = () => !!me().uid;
 const isOwner = () => !!(me().uid === OWNER_ID && me().owner);
 const uuidOk = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(s || ''));
+
+
+// ---------- permanent tester deletion (owner only, by account id) ----------
+// Every personal table carries user_id (FK to app_users, ON DELETE CASCADE); invites/passkeys/auth_codes are global
+// tables keyed by user_id. Order: lock (status=deleting + tombstone) -> delete rows table by table -> purge storage ->
+// verify zero rows/objects -> remove the app_users row. Re-running on a half-finished deletion resumes it.
+const GLOBAL_USER_TABLES = ['passkeys', 'auth_codes', 'invites'];
+async function countLeft(id) {
+  const out = {};
+  await runAs({ uid: id, owner: false }, async () => { for (const t of SCOPED) { const r = await db(`${t}?select=user_id&limit=1`).catch(() => null); if (r && r.length) out[t] = 1; } });
+  for (const t of GLOBAL_USER_TABLES) { const r = await db(`${t}?select=user_id&user_id=eq.${id}&limit=1`).catch(() => null); if (r && r.length) out[t] = 1; }
+  return out;
+}
+async function addTomb(id) {
+  const h = idHash(id), cur = await deletedHashes(); if (cur.includes(h)) return;
+  await setSecret('deleted_users', JSON.stringify(cur.concat(h))); _tombReset();
+}
+async function deleteTester(id) {
+  const u = (await db(`app_users?select=id,role&id=eq.${id}`))[0];
+  if (u && u.role === 'owner') throw Object.assign(new Error('owner_protected'), { status: 400 });
+  const tomb = await deletedHashes();
+  if (!u && !tomb.includes(idHash(id))) return { id, ok: false, error: 'No such account' };
+  // 1. revoke access at once
+  if (u) await db(`app_users?id=eq.${id}&role=neq.owner`, { method: 'PATCH', body: { status: 'deleting', revoked_at: new Date().toISOString() } });
+  await addTomb(id); _userCache.delete(id);
+  // 2. rows, children first (cascades cover the rest)
+  await runAs({ uid: id, owner: false }, async () => {
+    for (const t of ['convo_turns', 'habit_logs', 'section_insights', 'section_metrics', 'las_attempts', 'neuro_future_checkins'].concat([...SCOPED]))
+      if (SCOPED.has(t)) await db(t, { method: 'DELETE' }).catch(() => {});
+  });
+  await db(`auth_codes?user_id=eq.${id}`, { method: 'DELETE' }).catch(() => {});
+  await db(`passkeys?user_id=eq.${id}`, { method: 'DELETE' }).catch(() => {});
+  await db(`invites?user_id=eq.${id}`, { method: 'DELETE' }).catch(() => {});
+  // 3. files
+  const st = await purgeUserStorage(id).catch(e => ({ removed: 0, left: -1, err: e.message }));
+  // 4. verify
+  const left = await countLeft(id), files = (await purgeUserStorage(id, { dry: true }).catch(() => ({ left: -1 }))).left;
+  if (Object.keys(left).length || files !== 0) return { id, ok: false, error: 'Deletion incomplete. Run it again to resume.', remaining: left, files_left: files };
+  // 5. the account row itself (cascade catches anything written in between)
+  await db(`app_users?id=eq.${id}&role=neq.owner`, { method: 'DELETE' });
+  const gone = !(await db(`app_users?select=id&id=eq.${id}`)).length;
+  return { id, ok: gone, files_removed: st.removed, verified: gone ? 'no rows, files or account remain' : 'account row still present' };
+}
 
 // A valid invite (unused, unrevoked, unexpired) for this raw token, or null.
 async function findInvite(t) {
@@ -98,8 +141,9 @@ module.exports = withUser(async (req, res) => {
         return [u.id, r[0] || { seconds: 0, sessions: 0 }];
       }));
       const vmap = Object.fromEntries(vu);
+      const leftover = Object.fromEntries(await Promise.all(users.filter(u => u.role !== 'owner' && u.status !== 'active').map(async u => [u.id, Object.keys(await countLeft(u.id).catch(() => ({}))).length])));
       return res.status(200).json({ ok: true,
-        users: users.map(u => { const k = keys.filter(x => x.user_id === u.id); const last = k.map(x => x.last_used_at || x.created_at).filter(Boolean).sort().pop() || null; return { id: u.id, name: u.name, role: u.role, status: u.status, created_at: u.created_at, passkeys: k.length, last_sign_in: last, voice_cap_min: u.voice_cap_min, voice_today_min: vmap[u.id] ? Math.round(vmap[u.id].seconds / 60) : null }; }),
+        users: users.map(u => { const k = keys.filter(x => x.user_id === u.id); const last = k.map(x => x.last_used_at || x.created_at).filter(Boolean).sort().pop() || null; return { leftover_tables: leftover[u.id] || 0, id: u.id, name: u.name, role: u.role, status: u.status, created_at: u.created_at, passkeys: k.length, last_sign_in: last, voice_cap_min: u.voice_cap_min, voice_today_min: vmap[u.id] ? Math.round(vmap[u.id].seconds / 60) : null }; }),
         invites: invites.filter(i => !i.used_at && !i.revoked_at && new Date(i.expires_at) > new Date()).map(i => ({ id: i.id, name: i.name, user_id: i.user_id, created_at: i.created_at, expires_at: i.expires_at }))
       });
     }
@@ -126,6 +170,14 @@ module.exports = withUser(async (req, res) => {
       if (!uuidOk(b.id)) return res.status(400).json({ error: 'Bad id' });
       await db(`invites?id=eq.${b.id}&used_at=is.null`, { method: 'PATCH', body: { revoked_at: new Date().toISOString() } });
       return res.status(200).json({ ok: true });
+    }
+    if (action === 'user-delete') {
+      if (!isOwner()) return res.status(403).json({ error: 'Owner only' });
+      const ids = [...new Set([].concat(b.ids || []))];
+      if (!ids.length || ids.length > 25 || ids.some(x => !uuidOk(x) || x === OWNER_ID)) return res.status(400).json({ error: 'Bad account ids' });
+      if (b.confirm !== 'DELETE') return res.status(400).json({ error: 'Type DELETE to confirm' });
+      const results = []; for (const id of ids) results.push(await deleteTester(id).catch(e => ({ id, ok: false, error: e.message })));
+      return res.status(200).json({ ok: results.every(r => r.ok), results });
     }
     if (action === 'user-revoke' || action === 'user-restore') {
       if (!isOwner()) return res.status(403).json({ error: 'Owner only' });

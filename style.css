@@ -1633,3 +1633,19 @@ main :is(p,li,h1,h2,h3,h4,small,strong,span,summary):not(#pz *){overflow-wrap:br
 main h2:not(#pz *){letter-spacing:-.01em;line-height:1.25}
 main h3:not(#pz *),main .nx-card-h:not(#pz *){font-weight:600;letter-spacing:0;line-height:1.3}
 main :is(p,li,small):not(#pz *){line-height:1.45}
+/* Tester Management (t215u) */
+.nx-tmrow{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;background:none;border:0;color:inherit;text-align:left;padding:0;cursor:pointer}
+.nx-tmrow span{display:grid;gap:3px;min-width:0}.nx-tmrow small{color:var(--sil);font-size:13px}.nx-tmrow b{color:var(--teal);font-size:20px}
+.tm-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr));gap:8px;margin-bottom:10px}
+.tm-counts div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+.tm-counts b{display:block;font-size:20px;color:var(--ice)}.tm-counts small{color:var(--sil);font-size:12px;overflow-wrap:break-word}
+.tm-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.tm-filters .chip{min-height:36px;padding:6px 12px;border-radius:999px;font-size:13px}
+.tm-filters .chip.on{background:#37d6cf22;color:var(--teal);border-color:var(--teal)}
+.tm-list li.tm-card{display:flex;align-items:flex-start;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.tm-main{display:grid;gap:4px;min-width:0;flex:1}.tm-name{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tm-left{color:#ffc46b!important;opacity:1!important}
+.tm-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.tm-acts button{white-space:normal;min-height:36px}
+.tm-sel input{width:20px;height:20px;margin-top:2px}
+#nx-sheet .danger{color:#ff8f7a;border-color:#ff8f7a66}
+.tm-bulk{position:sticky;bottom:0;padding:10px 0 4px;background:linear-gradient(transparent,var(--bg) 30%)}.tm-bulk button{width:100%;min-height:44px}
+.tm-confirm{border:1px solid #ff8f7a66;border-radius:14px;padding:12px;margin:10px 0;display:grid;gap:8px}.tm-confirm input{min-height:44px}
