@@ -303,5 +303,5 @@ const kbo = await p.evaluate(() => document.documentElement.scrollWidth <= inner
 await audit('keyboard-open'); await p.keyboard.type('hello'); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.setViewportSize(V); await p.waitForTimeout(500);
 const kb1 = await boxes(); const kd = kb1.b.filter((x, j) => x !== kb0.b[j]); if (kd.length) probs.push('keyboard close: layout did not return ' + kd.slice(0, 3).join(' | '));
 console.log('✔ short/interrupt/resume/mute/keyboard checked');
-console.log(probs.length ? `\n${probs.length} LAYOUT PROBLEMS` : '\nLAYOUT CLEAN'); if (errors.length) console.log('ERRORS', errors);
+probs.forEach(x => console.log('  - ' + x)); console.log(probs.length ? `\n${probs.length} LAYOUT PROBLEMS` : '\nLAYOUT CLEAN'); if (errors.length) console.log('ERRORS', errors);
 await b.close(); process.exit(probs.length || errors.length ? 1 : 0);

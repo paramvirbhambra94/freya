@@ -151,8 +151,7 @@ const EME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah'; // wh
     if (why !== 'salah' && r && r.notes && r.notes.length && !document.hidden) notesCard(r.notes);
   }
   function notesCard(points) {
-    card(`<p class="kicker">From live camera</p><ul class="camnotes">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul><p class="hint">Saved to your conversation. Ask her about any of it later.</p><div class="row"><button id="cn-ok">Got it</button></div>`);
-    $('cn-ok').onclick = hideCard;
+    toast(`Camera notes saved to your conversation (${points.length}). Ask Freya about them any time.`);
   }
   $('cam-end').addEventListener('click', () => { if (salah) return complete('user-end'); closeCam('end'); });
   $('cam-fin').addEventListener('click', () => { if (salah) complete('user'); });
@@ -253,7 +252,7 @@ const EME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah'; // wh
     const r = await post('/api/state', { action: 'prayer_log', kind: 'masjid', images: [b64] }).catch(() => ({}));
     loadLife();
     if (active && ws && ws.readyState === 1) { sendFrame(b64); cue(`(Cue, not his words: he just showed you a photo from the masjid as proof for his salah; it is the image you just received. Result from the check: ${r.say || 'it could not be checked'}. Tell him the result in one short warm line.)`); }
-    else card(`<p class="kicker">Salah</p><p class="rq">${esc(r.say || 'I couldn’t check that just now. Try again in a moment.')}</p><div class="row"><button id="mp-ok">OK</button></div>`), $('mp-ok').onclick = hideCard;
+    else toast(r.say || 'I couldn’t check that just now. Try again in a moment.');
   }
   async function recentPhoto() {
     if (!lastMedia || lastMedia.kind !== 'photo' || Date.now() - lastMedia.at > 60 * 60e3) return null;
@@ -320,21 +319,29 @@ const EME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah'; // wh
 
   // ---------- reply to anything she asked (spoken question left hanging, nudge, notification ?ask=) ----------
   let replyShown = false, askParam = new URLSearchParams(location.search).get('ask');
+  // A compact, non-blocking prompt above the bottom nav (never a sheet over the screen): answer by typing, talk instead,
+  // or dismiss. The question stays in the conversation history, so it can be revisited there.
   function replyCard(q, from) {
-    if (!q || !q.text || !$('card').hidden || active || document.body.classList.contains('mini')) return;
+    if (!q || !q.text || active || document.body.classList.contains('mini')) return;
     replyShown = true;
-    card(`<p class="kicker">Freya asked</p><p class="rq">${esc(q.text)}</p><textarea id="rq-a" rows="2" placeholder="Type or dictate your answer…" enterkeyhint="send"></textarea><div class="row"><button id="rq-skip" class="link">Skip</button><button id="rq-talk" class="ghost">Talk instead</button><button id="rq-send">Reply</button></div><p id="rq-out" class="rqr" hidden></p>`);
+    let el = $('fq'); if (!el) { el = document.createElement('aside'); el.id = 'fq'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.hidden = false; el.classList.remove('open');
+    el.innerHTML = `<p class="fq-q"><b>Freya asked</b>${esc(q.text)}</p><div class="fq-row"><button id="rq-open" class="fq-b">Reply</button><button id="rq-talk" class="fq-b ghost">Talk</button><button id="rq-skip" class="fq-x" aria-label="Dismiss">×</button></div>
+      <div class="fq-in" hidden><textarea id="rq-a" rows="2" placeholder="Type or dictate your answer…" enterkeyhint="send"></textarea><button id="rq-send" class="fq-b">Send</button></div><p id="rq-out" class="fq-out" hidden></p>`;
     const done = () => { replyShown = false; try { localStorage.removeItem('freyaOpenQ'); } catch (x) {} };
-    $('rq-skip').onclick = () => { done(); hideCard(); };
-    $('rq-talk').onclick = () => { done(); hideCard(); start(); };
+    const close = () => { el.hidden = true; el.innerHTML = ''; };
+    $('rq-skip').onclick = () => { done(); close(); };
+    el.querySelector('.fq-q').onclick = () => el.classList.toggle('open');
+    $('rq-talk').onclick = () => { done(); close(); start(); };
+    $('rq-open').onclick = () => { el.classList.add('open'); el.querySelector('.fq-in').hidden = false; $('rq-open').hidden = true; $('rq-a').focus(); };
+    $('rq-a').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('rq-send').click(); } };
     $('rq-send').onclick = async () => {
       const a = $('rq-a').value.trim(); if (!a) return $('rq-a').focus();
       $('rq-send').disabled = true; $('rq-send').textContent = '…';
       const r = await post('/api/memory', { action: 'answer', session: q.sid, question: q.text, answer: a, from }).catch(() => ({}));
-      done();
-      $('rq-a').hidden = true; $('rq-skip').hidden = true; $('rq-talk').hidden = true;
+      done(); el.querySelector('.fq-in').hidden = true; el.querySelector('.fq-row').hidden = true;
       const out = $('rq-out'); out.hidden = false; out.textContent = r.reply || "Saved. I'll pick it up from here.";
-      $('rq-send').disabled = false; $('rq-send').textContent = 'Done'; $('rq-send').onclick = hideCard;
+      setTimeout(close, 6000);
     };
   }
   function checkReplies() {
@@ -345,7 +352,7 @@ const EME = () => (window.freyaUser && window.freyaUser.first) || 'Eesah'; // wh
   }
   addEventListener('freya:ready', () => setTimeout(checkReplies, 600));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkReplies, 900); });
-  window.freyaReplies = { check: checkReplies, hide: () => { if (replyShown) { replyShown = false; hideCard(); } } };
+  window.freyaReplies = { check: checkReplies, hide: () => { if (replyShown) { replyShown = false; const f = $('fq'); if (f) { f.hidden = true; f.innerHTML = ''; } } } };
   // Stopping mid-conversation right after she asked something: offer the reply box straight away.
   new MutationObserver(() => { if (!active) setTimeout(checkReplies, 700); }).observe(orb, { attributes: true, attributeFilter: ['data-state'] });
 

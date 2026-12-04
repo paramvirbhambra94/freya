@@ -1716,3 +1716,59 @@ body[data-neuro-page=las]:not(.mini) .info{display:none!important}
 .dn-count+.dn-steps{margin-top:8px}
 .dn-h2 .dn-ar{font-size:30px;line-height:1.7;margin:6px 0 2px;color:#f3e6bf}
 .dn-src details summary{cursor:pointer;color:#d9b45a;font-size:13px;margin:6px 0}
+/* ===== Futures portrait deck: reflow (4 Dec). Root causes: .fx-prog had -4px side margins (8px wider than the deck),
+   the deck kept the full page hero + title + count above every slide, flex/grid children kept min-width:auto,
+   overflow inside slides was hidden instead of reflowed, and the control bar squeezed "1 / 13" into a wrapping column. ===== */
+body[data-fx=deck] .fx-hero{height:56px!important;margin:0!important}
+body[data-fx=deck] .fx-hero:after{height:30px}
+body[data-fx=deck] .fx-title{display:none}
+body[data-fx=deck] .fx-voice{margin:2px 0 0;padding:4px 6px 4px 12px;min-height:0}
+body[data-fx=deck] .fx-voice #fx-vend{min-height:30px}
+.fx-dtitle{display:block;-webkit-line-clamp:unset;overflow:visible;margin-top:2px;font-size:15px}
+.fx-drow{min-height:34px}
+.fx-prog{margin:8px 0 10px!important;padding:2px 0!important;gap:3px!important;min-width:0}
+.fx-prog button{flex:1 1 0;min-width:0;padding:14px 0!important;min-height:32px!important}
+.fx-slide{overflow-x:visible;padding:18px 16px 20px}
+.fx-slide *{min-width:0;max-width:100%;box-sizing:border-box}
+.fx-slide :is(h2,p,li,span,b,strong,em,small,div){overflow-wrap:break-word}
+.fx-slide svg,.fx-slide canvas,.fx-slide img{max-width:100%;height:auto}
+.fx-ctl{grid-template-columns:44px auto minmax(0,1fr) 44px!important;gap:8px!important;padding:5px!important}
+.fx-ctl span{white-space:nowrap;padding:0 4px;min-width:3.2em}
+.fx-ctl #fx-narr{white-space:nowrap;overflow:hidden;text-overflow:clip;padding:0 10px;min-width:0}
+.fx-ctl button{min-height:40px!important}
+.fx-deck{padding-bottom:72px}
+.fx-cr{display:flex!important;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px}
+.fx-cr strong{flex:1 1 60%}
+.fx-cr span{flex:0 0 auto;white-space:nowrap;margin-left:auto}
+@media (max-height:700px){body[data-fx=deck] .fx-hero{height:36px!important}}
+body[data-fx=deck] #fx-voice{display:none!important}
+.fx-ctl #fx-narr[data-live]{border-color:#37d6cf66;color:#bfeee9}
+.fx-ctl #fx-narr[data-live=speaking]{border-color:#9475F577;color:#d6ccff}
+.fx-ctl #fx-narr{padding:0 8px;font-size:14px}
+#n-nav button{min-width:0!important;flex:1 1 0}
+#n-nav button span{white-space:nowrap;overflow:visible}
+.fx-ctl{grid-template-columns:40px auto minmax(0,1fr) 40px!important;gap:6px!important}
+.fx-ctl span{padding:0 2px;min-width:0}
+/* Freya's question: compact and non-blocking, above the nav (replaces the old full-width "Freya asked" sheet) */
+#fq{position:fixed;left:12px;right:12px;margin:0 auto;max-width:460px;bottom:calc(var(--navh,64px) + var(--sb,0px) + 10px);z-index:9;box-sizing:border-box;padding:10px 10px 10px 14px;border-radius:18px;background:rgba(12,22,37,.96);border:1px solid #37d6cf40;box-shadow:0 10px 30px -12px #000;display:grid;gap:8px}
+#fq[hidden]{display:none}
+.fq-q{margin:0;font-size:14px;line-height:1.4;color:#dbe8f2;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#fq.open .fq-q{display:block;-webkit-line-clamp:unset;max-height:30vh;overflow:auto}
+.fq-q b{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#37d6cfcc;font-weight:600;margin-bottom:2px}
+.fq-row{display:flex;gap:8px;align-items:center}
+.fq-b{min-height:36px;padding:0 14px;border-radius:18px;font-size:13.5px}
+.fq-b.ghost{background:transparent;border:1px solid #37d6cf55;color:#bfeee9}
+.fq-x{margin-left:auto;min-height:36px;min-width:36px;padding:0;border-radius:18px;background:transparent;border:1px solid #ffffff1f;color:#9fb2c4;font-size:18px}
+.fq-in{display:flex;gap:8px;align-items:flex-end}.fq-in[hidden]{display:none}
+.fq-in textarea{flex:1;min-width:0;border-radius:12px;border:1px solid #37d6cf40;background:#0b1422;color:#e9f3ef;padding:8px 10px;font:inherit;font-size:14px;resize:none}
+.fq-out{margin:0;font-size:13.5px;color:#bfeee9}
+/* approval cards (calendar changes, drafts) stay, but sit above the nav and in Neuro's colours, never over the nav */
+body:not(.mini) #card{bottom:calc(var(--navh,64px) + var(--sb,0px));padding-bottom:10px}
+#card .sheet{background:#0f1a2a;border-color:#37d6cf40}
+body:not(.mini) #a2hs{bottom:calc(var(--navh,64px) + var(--sb,0px))}
+/* Deen: salah alerts settings (4 Dec) */
+.dn-alerts{border:1px solid #d8b56a33;border-radius:14px;padding:12px 14px;margin:14px 0 0;min-width:0}
+.dn-alerts legend{padding:0 6px}
+.dn-tg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#d9e8e1;font-size:14px;margin:6px 0;min-height:40px}
+.dn-tg input[type=checkbox]{width:22px;height:22px;accent-color:#2fb38a;margin:0;flex:none}
+.dn-tg select,.dn-alerts select{max-width:100%}

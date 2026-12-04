@@ -18,7 +18,7 @@ const LEARN_DEFAULT = { conversations: false, checkins: false, checkin_time: '21
 
 // The owner already uses deen features: until he explicitly chooses, Islamic Mode stays ON for him (never silently disabled).
 // A general user with no deen setup defaults to OFF.
-function islamicOn(p) { return p.neuro_islamic_mode != null ? p.neuro_islamic_mode === 'true' : !!(p.mosque_slug || p.mosque_name); }
+function islamicOn(p) { return require('./_prayer').islamicOn(p || {}); }
 function modeOf(p) {
   const m = jp(p.neuro_mode, null);
   if (m && MODES.includes(m.mode) && (!m.until || new Date(m.until) > new Date())) return m;
@@ -191,6 +191,7 @@ async function briefing() {
 // ---------------- Worldwide salah times ----------------
 async function salahTimes(q) {
   const { calcTimes, prefs, METHODS, defaultMethod } = require('./_prayer'), pr = await getProfile().catch(() => ({})), P = prefs(pr);
+  if (!islamicOn(pr)) return { ok: false, error: 'Prayer times are part of Islamic Mode (Settings).' };
   const lat = +q.lat, lng = +q.lng, tz = String(q.tz || 'UTC');
   if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 66 || Math.abs(lng) > 180) return { ok: false, error: 'Valid location needed (beyond 66° latitude the sun may not rise or set, so times cannot be calculated reliably; follow your local masjid).' };
   try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); } catch (e) { return { ok: false, error: 'Unknown time zone' }; }

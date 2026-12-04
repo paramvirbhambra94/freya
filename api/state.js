@@ -69,6 +69,7 @@ module.exports = withUser(async (req, res) => {
       case 'deen_self_report': return res.status(200).json(await require('./_deen').selfReport(b));
       case 'las_quiz': return res.status(200).json(await require('./_las').submitQuiz(b));
       case 'las_note': return res.status(200).json(await require('./_las').note(b));
+      case 'las_refresh': return res.status(200).json(await require('./_las').refresh(b));
       case 'las_archive': return res.status(200).json(await require('./_las').archive(b));
       case 'sx_task_cancel': return res.status(200).json(await SX.cancel(String(b.id || '')));
       case 'sx_doc_read': return res.status(200).json(await SX.docRead(b));
@@ -77,6 +78,8 @@ module.exports = withUser(async (req, res) => {
       case 'neuro_islamic_mode': {
         if (typeof b.enabled !== 'boolean') return res.status(400).json({ error: 'Boolean required' });
         await setProfile('neuro_islamic_mode', String(b.enabled));
+        // Off: anything Islamic that is scheduled or running stops now (camera salah mode); every record is kept.
+        if (!b.enabled) await setProfile('salah_mode_until', '');
         // A new account switching Islamic Mode on gets its own five prayers to track (the owner already has his).
         if (b.enabled) { const have = await db('habits?select=id&kind=eq.prayer'); if (!have.length) await db('habits', { method: 'POST', body: ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((name, i) => ({ name, kind: 'prayer', sort: i + 1 })) }); }
         return res.status(200).json({ ok: true, islamicMode: b.enabled });

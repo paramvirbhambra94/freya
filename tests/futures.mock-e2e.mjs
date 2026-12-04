@@ -216,7 +216,9 @@ await p.waitForSelector('#fx-track', { timeout: 12000 }).catch(() => {});
 ok('handover: full-model timeout is picked up by a second run and the deck still appears', posts.filter(x => x.action === 'task_run').length - runs0 === 2 && await p.isVisible('#fx-track'), posts.filter(x => x.action === 'task_run').length - runs0);
 globalThis.__CLAR = '';
 globalThis.__ANALYSE = 'full';
-await p.click('#fx-vend'); await p.waitForTimeout(600); ok('voice: End closes voice bar', !(await p.isVisible('#fx-voice')));
+{ const inDeck = !(await p.isVisible('#fx-vend')); // in the deck the live state and End sit in the control bar (#fx-narr)
+  await p.click(inDeck ? '#fx-narr' : '#fx-vend'); await p.waitForTimeout(600);
+  ok('voice: End closes the voice session', !(await p.isVisible('#fx-voice')) && (await p.textContent('#fx-narr').catch(() => 'Present')).trim() === 'Present'); }
 // ---- home + due + check-in ----
 await p.click('#n-nav [data-page="home"]'); await p.waitForTimeout(1200);
 ok('home: due tag shows the check-in', /due|check/i.test(await p.textContent('#nx-futdue').catch(() => '')), await p.textContent('#nx-futdue').catch(() => 'none'));
@@ -239,7 +241,7 @@ ok('check-in: a conversation, not a form', !(await p.$('.fx-sheet')) && !!ckc &&
 ok('check-in: Freya opens by asking how it is going', ckc && /check-in/.test(ckc.text), ckc && ckc.text);
 await emit({ toolCall: { functionCalls: [{ id: 'c1', name: 'futures_checkin', args: { status: 'behind', actual_value: 1200, note: 'slow month' } }] } }); await p.waitForTimeout(900);
 const ck = posts.find(x => x.action === 'checkin'); ok('check-in: status + actual + note recorded from what was said', ck && ck.status === 'behind' && +ck.actual_value === 1200 && ck.note === 'slow month', ck);
-await p.click('#fx-vend').catch(() => {}); await p.waitForTimeout(500);
+await p.click(await p.isVisible('#fx-vend') ? '#fx-vend' : '#fx-narr', { timeout: 3000 }).catch(() => {}); await p.waitForTimeout(500);
 // legacy run reopens
 await p.click('#fx-back').catch(() => {}); await p.waitForTimeout(800);
 const leg = await p.$('[data-fid="33333333-3333-3333-3333-333333333333"]'); if (leg) { await leg.click(); await p.waitForTimeout(1200); }

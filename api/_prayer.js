@@ -110,17 +110,41 @@ function nowIn(tz) {
 }
 const validTz = tz => { try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return true; } catch (e) { return false; } };
 const parseJ = v => { if (!v) return null; try { const o = JSON.parse(v); return o && typeof o.lat === 'number' && typeof o.lng === 'number' ? o : null; } catch (e) { return null; } };
+// Salah alerts: off until the user switches them on in Deen settings. start = when each prayer time begins;
+// advance = minutes before (0 = none); jamaah = before the masjid's congregation (only with a connected masjid).
+const ADVANCE = [0, 5, 10, 15, 20, 30];
+function alertPrefs(profile) {
+  let a = {}; try { a = JSON.parse(profile.salah_alerts || '{}') || {}; } catch (e) {}
+  return { set: !!profile.salah_alerts, start: a.start === true, advance: ADVANCE.includes(+a.advance) ? +a.advance : 0, jamaah: a.jamaah === true, jamaah_before: [5, 10, 15, 20].includes(+a.jamaah_before) ? +a.jamaah_before : 10, prayers: Array.isArray(a.prayers) ? a.prayers.filter(n => NAMES.includes(n)) : NAMES.slice() };
+}
+// Which salah alerts are due at minute `nowMin` of the day (cron runs every 5 minutes; each alert has a window wider
+// than that and is deduped by key+date+prayer, so it fires exactly once). Pure: no clock, no I/O.
+function salahAlertsDue(AL, today, nowMin, logged, mosque) {
+  const out = [], L = n => n[0].toUpperCase() + n.slice(1);
+  if (!AL || !AL.set || !today || !today.prayers) return out;
+  for (const n of NAMES) {
+    const p = today.prayers[n]; if (!AL.prayers.includes(n) || !p || !p.adhan || (logged && logged.has(n))) continue;
+    const a = toMin(p.adhan), isJ = n === 'dhuhr' && today.jumuah && today.jumuah.length, tag = 'salah-' + n;
+    if (AL.advance && nowMin >= a - AL.advance && nowMin < a) out.push({ key: 'sa-adv', prayer: n, msg: { title: `${isJ ? "Jumu'ah" : L(n)} in ${a - nowMin} min`, body: `${L(n)} begins at ${p.adhan}.`, priority: 'high', url: '/', tag } });
+    if (AL.start && nowMin >= a && nowMin < a + 15) out.push({ key: 'sa-start', prayer: n, msg: { title: isJ ? "Jumu'ah" : L(n), body: isJ ? `Jumu'ah today at ${today.jumuah.join(' and ')}.` : `${L(n)} has begun (${p.adhan}).${AL.jamaah && p.iqamah ? ` Jama'ah at ${p.iqamah}.` : ''}`, priority: 'high', url: '/', tag } });
+    if (AL.jamaah && p.iqamah && !isJ) { const q = toMin(p.iqamah); if (nowMin >= q - AL.jamaah_before && nowMin < q) out.push({ key: 'sa-jam', prayer: n, msg: { title: `Jama'ah in ${q - nowMin} min`, body: `${L(n)} jama'ah at ${p.iqamah}${mosque ? ' · ' + mosque : ''}.`, priority: 'high', url: '/', tag } }); }
+  }
+  return out;
+}
 function prefs(profile) {
   const loc = parseJ(profile.salah_location), tzGuess = (loc && loc.tz) || profile.salah_tz || 'UTC';
-  return { method: METHODS[profile.salah_method] ? profile.salah_method : defaultMethod(tzGuess), asr: profile.salah_asr === 'standard' ? 'standard' : profile.salah_asr === 'hanafi' ? 'hanafi' : 'standard', highlat: HIGHLAT[profile.salah_highlat] ? profile.salah_highlat : 'angle', chosen: { method: !!METHODS[profile.salah_method], asr: !!profile.salah_asr } };
+  return { method: METHODS[profile.salah_method] ? profile.salah_method : defaultMethod(tzGuess), asr: profile.salah_asr === 'standard' ? 'standard' : profile.salah_asr === 'hanafi' ? 'hanafi' : 'standard', highlat: HIGHLAT[profile.salah_highlat] ? profile.salah_highlat : 'angle', chosen: { method: !!METHODS[profile.salah_method], asr: !!profile.salah_asr }, alerts: alertPrefs(profile) };
 }
 function addDays(y, m, d, k) { const dt = new Date(Date.UTC(y, m - 1, d + k)); return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), weekday: dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) }; }
 
+// Islamic Mode (same rule as _neuro.islamicOn; kept here so every prayer consumer is gated at the source)
+function islamicOn(p) { p = p || {}; return p.neuro_islamic_mode != null && p.neuro_islamic_mode !== '' ? p.neuro_islamic_mode === 'true' : !!(p.mosque_slug || p.mosque_name); }
 // Returns today + tomorrow schedules, next prayer and auto private-mode window, in the user's own location and time zone.
 // Location, in order: travelling (temporary) > the masjid they chose (Mawaqit) > the location they set (device or city).
 // No location at all: throws no_location. Nothing is assumed: there is no default city, masjid or owner fallback.
 async function getSchedule(profile) {
   profile = profile || await getProfile();
+  if (!islamicOn(profile)) throw Object.assign(new Error('islamic_off'), { code: 'islamic_off', status: 403 }); // Islamic Mode off: no prayer data anywhere
   const travel = parseJ(profile.travel_location), loc = parseJ(profile.salah_location), slug = profile.mosque_slug, P = prefs(profile);
   let sched = null, conf = null, tz = null, where = null;
   if (!travel && slug) { try { conf = await getConf(slug); tz = validTz(conf.timezone) ? conf.timezone : null; } catch (e) { conf = null; } }
@@ -160,4 +184,4 @@ async function searchMosques({ q, lat, lng, country = 'GB' }) {
   return list.slice(0, 8).map(x => ({ slug: x.slug, name: x.name, address: [x.address, x.city, x.zipcode].filter(Boolean).join(', '), km: x.km }));
 }
 
-module.exports = { getSchedule, searchMosques, calcTimes, fetchConf, toMin, toHM, NAMES, METHODS, HIGHLAT, defaultMethod, nowIn, validTz, prefs };
+module.exports = { islamicOn, getSchedule, searchMosques, calcTimes, fetchConf, toMin, toHM, NAMES, METHODS, HIGHLAT, defaultMethod, nowIn, validTz, prefs, alertPrefs, ADVANCE, salahAlertsDue };

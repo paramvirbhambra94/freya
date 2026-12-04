@@ -104,6 +104,7 @@ test('modes: focus/sleep/standby hold non-critical pushes; private/salah keep ex
 });
 
 test('salah times: worldwide calculation with local time zone; rejects bad input', async () => {
+  reset(); T.profile.push({ key: 'neuro_islamic_mode', value: 'true' });
   const mk = await N.salahTimes({ lat: 21.4225, lng: 39.8262, tz: 'Asia/Riyadh' });
   assert.equal(mk.ok, true); assert.match(mk.times.fajr, /^0[3-6]:\d\d$/); assert.match(mk.times.maghrib, /^1[6-9]:\d\d$/);
   const ny = await N.salahTimes({ lat: 40.71, lng: -74.0, tz: 'America/New_York' });

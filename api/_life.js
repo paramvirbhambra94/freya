@@ -67,7 +67,8 @@ async function setPrivate(on, minutes) {
 async function lifeState(given) {
   const profile = given || await getProfile();
   const schedule = await getSchedule(profile).catch(() => null);
-  const [habits, priv] = await Promise.all([getHabits(), getPrivate(profile, schedule)]);
+  const [allHabits, priv] = await Promise.all([getHabits(), getPrivate(profile, schedule)]);
+  const habits = require('./_prayer').islamicOn(profile) ? allHabits : allHabits.filter(h => h.kind !== 'prayer'); // Islamic Mode off: prayer records kept, never delivered
   const { salahModeOn, dueNow } = require('./_salah');
   return { profile, schedule, habits, private: priv, salahMode: salahModeOn(profile), due: dueNow(schedule), briefTime: profile.brief_time || '07:30', google: { connected: profile.google_status === 'connected', status: profile.google_status || 'not_connected', email: profile.google_email || null } };
 }

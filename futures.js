@@ -319,14 +319,15 @@
       <div class="fx-dhead"><div class="fx-drow"><button class="link" id="fx-back" aria-label="Back to Futures">‹ Futures</button>${r.saved ? `<button class="ghost sm" id="fx-ck">Check in</button>` : ''}</div><p class="fx-dtitle">${esc(r.framing || r.question)}</p></div>
       <div class="fx-prog" role="tablist">${S.slides.map((s, i) => `<button role="tab" data-go="${i}" aria-label="Slide ${i + 1}: ${esc(s.title)}"><i></i></button>`).join('')}</div>
       <div class="fx-track" id="fx-track">${S.slides.map((s, i) => `<article class="fx-slide" data-k="${s.k}" id="fx-s${i}" aria-label="${esc(s.title)}"></article>`).join('')}</div>
-      <div class="fx-ctl"><button class="ghost" id="fx-prev" aria-label="Previous slide">‹</button><span id="fx-pos">1 / ${N}</span><button class="ghost" id="fx-narr">${voiceLive() ? 'Freya is presenting' : 'Freya, present this'}</button><button class="ghost" id="fx-next" aria-label="Next slide">›</button></div>
+      <div class="fx-ctl"><button class="ghost" id="fx-prev" aria-label="Previous slide">‹</button><span id="fx-pos">1 / ${N}</span><button class="ghost" id="fx-narr" aria-label="${voiceLive() ? 'Freya is presenting' : 'Have Freya present this'}">${voiceLive() ? 'Presenting' : 'Present'}</button><button class="ghost" id="fx-next" aria-label="Next slide">›</button></div>
     </section>`;
     S.slides.forEach((s, i) => fillSlide(i));
     $('fx-back').onclick = () => { S.stage = 'home'; show(); };
     if ($('fx-ck')) $('fx-ck').onclick = checkinSheet;
     $('fx-prev').onclick = () => goSlide(S.slide - 1, true);
     $('fx-next').onclick = () => goSlide(S.slide + 1, true);
-    $('fx-narr').onclick = () => { if (!voiceLive()) startVoice(r.question, { present: true }); };
+    $('fx-narr').onclick = () => { if (!voiceLive()) startVoice(r.question, { present: true }); else if (window.freyaStopSession) freyaStopSession(); };
+    syncVoice();
     el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goSlide(+b.dataset.go, true));
     const tr = $('fx-track');
     // Swipe left/right: only the slide on screen exists visually, so nothing bleeds through.
@@ -567,6 +568,8 @@
     const s = $('fx-vs'), orb = $('orb'); if (!s || !orb) return;
     const st = orb.dataset.state; s.textContent = st === 'speaking' ? 'Freya is speaking' : st === 'listening' ? 'Freya is listening' : st === 'connecting' ? 'Freya is joining…' : 'Freya is thinking…';
     $('fx-voice').dataset.state = st;
+    // In the deck the live status lives in the control bar (one compact line), not in a separate bar above the slide.
+    const n = $('fx-narr'); if (n && voiceLive()) { const w = { speaking: 'Speaking', listening: 'Listening', connecting: 'Joining…' }[st] || 'Thinking…'; n.textContent = w; n.setAttribute('aria-label', `Freya is ${w.toLowerCase()}. Tap to end the presentation`); n.dataset.live = st; }
   }
   new MutationObserver(syncVoice).observe(document.getElementById('orb') || document.body, { attributes: true, attributeFilter: ['data-state'] });
 
@@ -641,7 +644,7 @@
   window.freyaFutures = {
     render, tool, startVoice, screen,
     voiceStarted: () => { voiceBar(); const t = $('fx-talk'); if (t) t.hidden = true; const c = $('fx-cvoice'); if (c) c.hidden = true; },
-    voiceEnded: () => { S.autoDone = true; const v = $('fx-voice'); if (v) { v.hidden = true; delete v.dataset.built; v.innerHTML = ''; } body.classList.remove('fx-live'); const n = $('fx-narr'); if (n) n.textContent = 'Have Freya present'; },
+    voiceEnded: () => { S.autoDone = true; const v = $('fx-voice'); if (v) { v.hidden = true; delete v.dataset.built; v.innerHTML = ''; } body.classList.remove('fx-live'); const n = $('fx-narr'); if (n) { n.textContent = 'Present'; n.setAttribute('aria-label', 'Have Freya present this'); delete n.dataset.live; } },
     open: (q, opts) => { if (window.freyaNeuro) freyaNeuro.go('futures'); if (q) S.q = q; if (opts && opts.voice) startVoice(q); else if (q && opts && opts.ask) ask(q); },
     showResult: r => { if (window.freyaNeuro) freyaNeuro.go('futures'); load(r); },
     state: () => S

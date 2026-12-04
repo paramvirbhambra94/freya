@@ -111,8 +111,9 @@ async function ownerRun(req, res, othersSections) {
       if ((lt.weekday === 'Mon' && lt.min >= 240) || !s.profile.money_learned_week) { try { learn = await PL.weekly(); } catch (e) { learn = { error: 'learn_failed' }; } }
     }
     const subs = await db('push_subscriptions?select=endpoint');
-    if (!subs.length || !s.schedule) return res.status(200).json({ ok: true, commits, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), skipped: !subs.length ? 'no subscriptions' : 'no schedule' });
-    const now = s.schedule.now, today = s.schedule.today, manual = !!s.private.manualUntil;
+    if (!subs.length) return res.status(200).json({ ok: true, commits, google: meet, money, learn: learn && (learn.error || learn.skipped || 'ok'), skipped: 'no subscriptions' });
+    // no prayer schedule (Islamic Mode off, or no location yet): everything else still runs on the user's own clock
+    const now = s.schedule ? s.schedule.now : require('./_prayer').nowIn(require('./_prayer').validTz(s.profile.timezone) ? s.profile.timezone : 'Europe/London'), today = s.schedule && s.schedule.today, manual = !!s.private.manualUntil;
     const prayerHabit = n => s.habits.find(h => h.kind === 'prayer' && h.name.toLowerCase() === n);
     const salahNow = !!s.salahMode; // praying in front of the camera: nothing may buzz him
     const send = async (key, msg) => { if (salahNow) { out.push('held:' + key); return; } if (msg.url === '/' && /\?\s*$/.test(msg.body || '')) msg = { ...msg, url: '/?ask=' + encodeURIComponent(String(msg.body).slice(0, 300)) }; if (await claim(key)) { const n = await sendPush(msg); if (!n) await unclaim(key); else out.push(key); } };
@@ -121,7 +122,7 @@ async function ownerRun(req, res, othersSections) {
     // redesigns them with his partner. Salah tracking, evidence logging and Pray with Freya are unaffected.
     // Re-enable: set the PRAYER_ALERTS=on environment variable (Vercel), or flip PRAYER_ALERTS_DEFAULT below.
     const PRAYER_ALERTS_DEFAULT = false;
-    const prayerAlerts = (process.env.PRAYER_ALERTS ? process.env.PRAYER_ALERTS === 'on' : PRAYER_ALERTS_DEFAULT) && require('./_neuro').islamicOn(s.profile || {}); // Islamic Mode off: no prayer nudges at all
+    const prayerAlerts = (process.env.PRAYER_ALERTS ? process.env.PRAYER_ALERTS === 'on' : PRAYER_ALERTS_DEFAULT) && !!today && require('./_neuro').islamicOn(s.profile || {}); // Islamic Mode off: no prayer nudges at all
     if (!prayerAlerts) out.push('prayer_alerts_paused');
     for (const [i, n] of (prayerAlerts ? NAMES : []).entries()) {
       const p = today.prayers[n], a = toMin(p.adhan), q = p.iqamah ? toMin(p.iqamah) : a + 10;
@@ -137,6 +138,13 @@ async function ownerRun(req, res, othersSections) {
       if (!s.private.on && !logged && now.min >= q + 45 && now.min < nextA) {
         await send(`checkin:${now.date}:${n}`, { title: `${label(n)}?`, body: `Did you pray ${label(n)}? Open Freya to show me (pray with me on camera, or a masjid photo).`, priority: 'low', url: `/?log=${n}`, tag: 'checkin-' + n });
       }
+    }
+    // Salah alerts the user switched on (Deen settings): times recomputed from the live schedule on every tick, so a
+    // change of location, method or masjid timetable reschedules them automatically. Deduped per prayer per day.
+    const AL = require('./_prayer').alertPrefs(s.profile || {});
+    if (AL.set && today && require('./_neuro').islamicOn(s.profile || {}) && !manual) {
+      const logged = new Set(NAMES.filter(n => DONE.includes((prayerHabit(n) || {}).today)));
+      for (const d of require('./_prayer').salahAlertsDue(AL, today, now.min, logged, s.schedule.mosque)) await send(`${d.key}:${now.date}:${d.prayer}`, d.msg);
     }
     // Morning brief
     if (!s.private.on && now.min >= toMin(s.briefTime) && now.min < 12 * 60) {

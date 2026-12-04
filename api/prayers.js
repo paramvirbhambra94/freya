@@ -7,6 +7,7 @@ const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v 
 module.exports = withUser(async (req, res) => {
   if (!(await requireAuth(req, res))) return;
   try {
+    if (!require('./_prayer').islamicOn(await require('./_db').getProfile())) return res.status(403).json({ ok: false, error: 'Prayer times are part of Islamic Mode (Settings).' });
     if (req.method === 'GET') { try { return res.status(200).json(await getSchedule()); } catch (e) { if (e.code === 'no_location') return res.status(200).json({ ok: false, needsLocation: true, error: 'No location set yet' }); if (e.code === 'masjid_unavailable') return res.status(200).json({ ok: false, unavailable: true, error: "Your masjid's Mawaqit timetable can't be reached right now. Set a location so calculated start times can be shown instead." }); throw e; } }
     const b = await readBody(req);
     switch (b.action) {
@@ -27,6 +28,13 @@ module.exports = withUser(async (req, res) => {
       }
       case 'clear_location': await setProfile('salah_location', ''); return res.status(200).json({ ok: true });
       case 'disconnect_mosque': await setProfile('mosque_slug', ''); await setProfile('mosque_name', ''); return res.status(200).json({ ok: true });
+      case 'alerts': {
+        const { alertPrefs, ADVANCE, NAMES } = require('./_prayer');
+        if (b.advance != null && !ADVANCE.includes(+b.advance)) return res.status(400).json({ error: 'Choose 0, 5, 10, 15, 20 or 30 minutes' });
+        const cur = alertPrefs(await require('./_db').getProfile()), nx = { start: b.start != null ? b.start === true : cur.start, advance: b.advance != null ? +b.advance : cur.advance, jamaah: b.jamaah != null ? b.jamaah === true : cur.jamaah, jamaah_before: [5, 10, 15, 20].includes(+b.jamaah_before) ? +b.jamaah_before : cur.jamaah_before, prayers: Array.isArray(b.prayers) ? b.prayers.filter(n => NAMES.includes(n)) : cur.prayers };
+        await setProfile('salah_alerts', JSON.stringify(nx));
+        return res.status(200).json({ ok: true, alerts: alertPrefs({ salah_alerts: JSON.stringify(nx) }) });
+      }
       case 'prefs': {
         if (b.method != null && !METHODS[b.method]) return res.status(400).json({ error: 'Unknown method' });
         if (b.asr != null && !['standard', 'hanafi'].includes(b.asr)) return res.status(400).json({ error: 'Unknown Asr school' });

@@ -1203,7 +1203,10 @@ window.freyaSalahPanel = (() => {
     });
   }
   function render() {
-    if (!life || !life.schedule) return;
+    if (!life || !life.schedule) { // Islamic Mode off: no Salah entry. On but no location yet: the button opens Deen to set it up.
+      const isl = !!(window.freyaDeen && window.freyaNeuro && freyaNeuro.prefs && freyaNeuro.prefs().islamicMode);
+      btn.hidden = !(isl && onboardingState && onboardingState.status === 'complete') || document.body.classList.contains('mini'); view.hidden = true; return;
+    }
     btn.hidden = !(onboardingState && onboardingState.status === 'complete') || document.body.classList.contains('mini');
     const r = rows();
     btn.querySelector('b').textContent = ''; // no scores: the Deen screen shows honest records, not a tally
@@ -1256,6 +1259,12 @@ async function ensurePush() {
     return true;
   } catch (e) { return false; }
 }
+window.freyaPushOn = async () => { // used by Deen salah alerts: asks permission only when the user switches alerts on
+  if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) return 'unsupported';
+  const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (p !== 'granted') return 'blocked';
+  return (await ensurePush()) ? 'on' : 'failed';
+};
 $('notify').addEventListener('click', async () => {
   const p = await Notification.requestPermission();
   $('notify').hidden = true;

@@ -7,7 +7,7 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
 const A = { uid: 'a1500000-0000-4000-8000-0000000000a1', owner: false, role: 'tester', name: 'World A', first: 'A' };
 const B = { uid: 'a1500000-0000-4000-8000-0000000000a0', owner: false, role: 'tester', name: 'World B', first: 'B' };
 const KEYS = ['salah_location', 'travel_location', 'mosque_slug', 'mosque_name', 'salah_method', 'salah_asr', 'salah_highlat', 'salah_tz', 'neuro_islamic_mode'];
-const reset = async () => { for (const k of KEYS) await D.setProfile(k, ''); };
+const reset = async () => { for (const k of KEYS) await D.setProfile(k, ''); await D.setProfile('neuro_islamic_mode', 'true'); }; // Islamic Mode on: prayer times exist only there
 const OWNER_SLUG = 'mahmudsabir-al-furqan-masjid-birmingham-b11-3bz-united-kingdom';
 (async () => {
   const keep = {};

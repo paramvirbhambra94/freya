@@ -59,7 +59,7 @@
         ${week}
         <div class="dn-row"><button class="dn-btn gold" id="dn-pray">Camera-Assisted Record</button><button class="dn-btn ghost" id="dn-photo">Masjid photo</button></div>
         <p class="dn-small">${esc(H.source || '')}${H.location ? ' · ' + esc(H.location) : ''}${H.tz ? ' · ' + esc(H.tz) : ''}. A prayer with no record is never counted as missed.</p>
-        <button class="link" id="dn-locset">Location and calculation</button><div id="dn-loc" hidden></div></section>
+        <button class="link" id="dn-locset">Location, calculation and alerts</button><div id="dn-loc" hidden></div></section>
       <div class="dn-tiles">
         <button data-go="quran"><i aria-hidden="true">۞</i><strong>Qur'an</strong><small>${H.reading ? `Continue ${esc(H.reading.name || 'Surah ' + H.reading.surah)} · ${H.reading.ayah}` : 'Read and listen'}</small></button>
         <button data-go="duas"><i aria-hidden="true">✧</i><strong>Dua</strong><small>From the Qur'an</small></button>
@@ -90,6 +90,11 @@
       ${S.home && !S.home.needsLocation && !S.home.unavailable ? `<label class="dn-small">Method <select id="dn-m">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${P.method === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <div class="dn-seg" role="radiogroup" aria-label="Asr">${[['standard', 'Standard Asr'], ['hanafi', 'Hanafi Asr']].map(([k, v]) => `<button role="radio" aria-checked="${(P.asr || 'standard') === k}" data-asr="${k}">${v}</button>`).join('')}</div>
       <label class="dn-small">High latitude <select id="dn-hl">${Object.entries(HL).map(([k, v]) => `<option value="${k}" ${P.highlat === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>` : ''}
+      ${S.home && !S.home.needsLocation && !S.home.unavailable ? (() => { const A = P.alerts || {}; return `<fieldset class="dn-alerts"><legend class="dn-k2">Salah alerts</legend>
+        <label class="dn-tg"><input type="checkbox" id="dn-a-start" ${A.start ? 'checked' : ''}> When each prayer begins</label>
+        <label class="dn-small">Reminder before <select id="dn-a-adv">${[0, 5, 10, 15, 20, 30].map(v => `<option value="${v}" ${(A.advance || 0) === v ? 'selected' : ''}>${v ? v + ' min' : 'None'}</option>`).join('')}</select></label>
+        ${M ? `<label class="dn-tg"><input type="checkbox" id="dn-a-jam" ${A.jamaah ? 'checked' : ''}> Jama'ah reminder <select id="dn-a-jb" aria-label="Minutes before jama'ah">${[5, 10, 15, 20].map(v => `<option value="${v}" ${(A.jamaah_before || 10) === v ? 'selected' : ''}>${v} min before</option>`).join('')}</select></label>` : `<p class="dn-small">Jama'ah reminders need a connected masjid.</p>`}
+        <p class="dn-small" id="dn-a-st">Sent as notifications from this app. No alert is sent for a prayer you have already recorded. Adhan audio is not available yet.</p></fieldset>`; })() : ''}
       ${M ? `<p class="dn-small">Masjid timetable: ${esc(M)} (Mawaqit). Jama'ah times come only from the masjid. <button class="link" id="dn-disc">Disconnect</button></p>` : '<p class="dn-small">Ask Freya to find your masjid on Mawaqit to see its jama\'ah times. Calculated times never include jama\'ah.</p>'}
       <p class="dn-small">Your location is used once to calculate times and stored rounded, for your account only. Calculated times can differ from your masjid by a few minutes.</p>`;
     const saved = j => { say('Prayer times updated'); reload(); };
@@ -105,6 +110,13 @@
     const m = box.querySelector('#dn-m'); if (m) m.onchange = () => pref({ method: m.value });
     const hl = box.querySelector('#dn-hl'); if (hl) hl.onchange = () => pref({ highlat: hl.value });
     box.querySelectorAll('[data-asr]').forEach(b => b.onclick = () => pref({ asr: b.dataset.asr }));
+    const al = async b => { const st = box.querySelector('#dn-a-st');
+      if (b.start || b.advance || b.jamaah) { const r = window.freyaPushOn ? await window.freyaPushOn() : 'unsupported';
+        if (r !== 'on') st.textContent = r === 'blocked' ? 'Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.' : r === 'unsupported' ? 'This app view cannot receive notifications here. Open Neuro in Chrome (or install it from Chrome) to get salah alerts.' : 'Could not register this device for notifications. Try again.'; }
+      try { const j = await post({ action: 'alerts', ...b }); if (S.home && S.home.prefs) S.home.prefs.alerts = j.alerts; say('Salah alerts saved'); } catch (e) { say(e.message); } };
+    const as = box.querySelector('#dn-a-start'); if (as) as.onchange = () => al({ start: as.checked });
+    const aa = box.querySelector('#dn-a-adv'); if (aa) aa.onchange = () => al({ advance: +aa.value });
+    const aj = box.querySelector('#dn-a-jam'), ab = box.querySelector('#dn-a-jb'); if (aj) aj.onchange = () => al({ jamaah: aj.checked, jamaah_before: +ab.value }); if (ab) ab.onchange = () => al({ jamaah: aj.checked, jamaah_before: +ab.value });
     const dc = box.querySelector('#dn-disc'); if (dc) dc.onclick = async () => { try { await post({ action: 'disconnect_mosque' }); saved(); } catch (e) { say(e.message); } };
   }
 

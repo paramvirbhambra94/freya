@@ -71,6 +71,49 @@ async function crossref(q, n = 3) {
     return { type: 'scholarly', tier: 'scholarly', title: clip(strip(w.title[0]), 200), authors: au || null, year: y || null, publisher: clip((w['container-title'] || [])[0] || '', 120) || null, url: 'https://doi.org/' + w.DOI, doi: w.DOI, excerpt: clip(strip(w.abstract).replace(/^abstract\s*/i, ''), 900) };
   });
 }
+// ---- Curated, subject-specific sources (fixed real pages; the excerpt is read live from the page, never written by us) ----
+// Arabic and Qur'anic learning is split into strands so each lesson draws on the right kind of material.
+const STRAND = { msa: 'Modern Standard Arabic', classical: 'Classical Arabic', quranic: "Qur'anic Arabic", tajweed: 'Tajweed and recitation', history: 'Academic historical research' };
+const WB = t => ({ url: 'https://en.wikibooks.org/wiki/' + t.replace(/ /g, '_'), title: t.replace(/\//g, ': '), publisher: 'Wikibooks Arabic (open textbook)', tier: 'textbook', type: 'textbook', wb: t });
+const CURATED_ARABIC = [
+  { ...WB('Arabic/The Alphabet'), strand: 'msa', keys: /letter|alphabet|sound set|starting check|script|read/i },
+  { ...WB('Arabic/Arabic sounds'), strand: 'msa', keys: /sound|pronunc|letter|starting check|echo/i },
+  { ...WB('Arabic/Vowels'), strand: 'msa', keys: /vowel|fat|kasr|damm|harak/i },
+  { ...WB('Arabic/LearnRW/Sukuun and Shadda'), strand: 'msa', keys: /suk[uū]n|shadd|long vowel/i },
+  { ...WB('Arabic/Basic Phrases'), strand: 'msa', keys: /greet|phrase|goodbye|ask|answer|small talk|speak|conversation/i },
+  { ...WB('Arabic/Meeting people'), strand: 'msa', keys: /introduc|meet|greet|yourself|name/i },
+  { url: 'https://corpus.quran.com/', title: 'The Quranic Arabic Corpus: word-by-word grammar and morphology', publisher: 'Quranic Arabic Corpus (University of Leeds)', tier: 'reference', type: 'documentation', strand: 'quranic', keys: /surah|word|recall|meaning|qur/i },
+  { url: 'https://corpus.quran.com/documentation/phonetic.jsp', title: 'Quranic Arabic Corpus: phonetic transcription', publisher: 'Quranic Arabic Corpus (University of Leeds)', tier: 'reference', type: 'documentation', strand: 'quranic', keys: /pronunc|sound|vowel|echo|listen|letter/i },
+  { url: 'https://corpus.quran.com/documentation/pausemarks.jsp', title: 'Quranic Arabic Corpus: pause marks', publisher: 'Quranic Arabic Corpus (University of Leeds)', tier: 'reference', type: 'documentation', strand: 'tajweed', keys: /pause|stop|waqf|page|follow/i },
+  { url: 'https://tanzil.net/docs/', title: 'Tanzil: verified Quran text', publisher: 'Tanzil Project', tier: 'reference', type: 'documentation', strand: 'quranic', keys: /surah|page|text|read|follow|recall/i },
+  { url: 'https://quran.com/', title: 'Quran.com: read and listen with recitations', publisher: 'Quran.com', tier: 'reference', type: 'documentation', strand: 'tajweed', keys: /listen|echo|recit|surah|model|compare/i }
+];
+const CURATED_CPP = [
+  { url: 'https://en.cppreference.com/w/cpp', title: 'C++ reference', publisher: 'cppreference.com', tier: 'reference', type: 'documentation', citable: false, note: 'Open to read; its text could not be fetched automatically, so it is not used as a citation' },
+  { url: 'https://isocpp.org/get-started', title: 'Get started with C++', publisher: 'Standard C++ Foundation (isocpp.org)', tier: 'reference', type: 'documentation', citable: false, note: 'Open to read; not fetched automatically, so not cited' }
+];
+// Never a foundation for beginner instruction (fringe or contested hypotheses). Kept out of courses; academic courses can still discuss them by name.
+const NOT_FOUNDATION = /syro-?aramaic|luxenberg|revisionis[mt]|ancient aliens|flat earth/i;
+const stripHtml = h => String(h || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+async function pageText(x) {
+  if (x.wb) { const j = await getJSON(`https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=1200&titles=${encodeURIComponent(x.wb)}&format=json&origin=*`); const pg = Object.values((j.query || {}).pages || {})[0] || {}; return pg.extract || ''; }
+  const r = await fetchFn(x.url, { headers: UA, signal: AbortSignal.timeout(7000) }); if (!r.ok) throw new Error('src_' + r.status); return stripHtml(await r.text()).slice(0, 1600);
+}
+async function curated(list) {
+  const out = await Promise.all(list.map(async x => { if (x.citable === false) return { ...x, excerpt: x.note || '' };
+    try { const t = (await pageText(x)).replace(/\s+/g, ' ').trim(); return t.length > 80 ? { ...x, excerpt: clip(t, 900) } : null; } catch (e) { return null; } }));
+  return out.filter(Boolean).map(({ keys, wb, note, ...x }) => ({ ...x, strand_label: x.strand ? STRAND[x.strand] : undefined, keys: keys ? keys.source : undefined }));
+}
+const isArabicQuranic = t => /\b(arabic|qur'?an|quranic|tajw[iī]d|surah)\b/i.test(String(t || ''));
+// C++ Core Guidelines (Stroustrup & Sutter, isocpp): searched by section heading; text read from the published source
+async function cppGuidelines(q, n = 3) {
+  const r = await fetchFn('https://raw.githubusercontent.com/isocpp/CppCoreGuidelines/master/CppCoreGuidelines.md', { headers: UA, signal: AbortSignal.timeout(9000) }); if (!r.ok) return [];
+  const md = await r.text(), words = String(q).toLowerCase().replace(/c\+\+/g, ' ').split(/[^a-z]+/).filter(w => w.length > 3 && !FILLER.test(w));
+  const secs = md.split(/\n(?=#{1,4} )/).map(b => { const h = (b.match(/^#{1,4} (.*)/) || [])[1] || '', a = (h.match(/<a name="([^"]+)"/) || [])[1]; return { a, title: h.replace(/<[^>]+>/g, '').trim(), body: b.slice(h.length + 4, 1800).replace(/<[^>]+>/g, ' ').replace(/[*`#>]/g, '').replace(/\s+/g, ' ').trim() }; }).filter(x => x.a && x.title && x.body.length > 120);
+  const score = x => words.reduce((k, w) => k + (x.title.toLowerCase().includes(w) ? 3 : 0) + (x.body.toLowerCase().includes(w) ? 1 : 0), 0);
+  const top = words.length ? secs.map(x => [score(x), x]).filter(([k]) => k >= 3).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, x]) => x) : secs.filter(x => /^(In: Introduction|In.aims|P: Philosophy|P\.1:)/.test(x.title)).slice(0, n);
+  return top.map(x => ({ type: 'documentation', tier: 'reference', title: 'C++ Core Guidelines: ' + clip(x.title, 140), authors: 'Stroustrup, Sutter (eds.)', publisher: 'Standard C++ Foundation (isocpp)', url: 'https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#' + x.a, excerpt: clip(x.body, 900) }));
+}
 // Deterministic subject detection decides which authoritative sources come first
 const SUBJECTS = [
   ['religion', /\b(quran|qur'an|hadith|sunnah|tafsir|fiqh|islam|islamic|seerah|aqeedah|aqidah|salah|du'?a|dhikr|tajweed)\b/i], // Arabic on its own is a language course (the Quran/hadith guard still applies via RELIGIOUS)
@@ -97,12 +140,13 @@ async function research(topic, extra = []) {
     religion: () => [crossref(topic, 2), wikipedia(core, 2), openLibrary(core, 2)],
     general: () => [wikibooks(topic, 2, undefined, core), ...(core !== topic ? [wikibooks(core, 2, undefined)] : []), crossref(topic, 3), wikipedia(core, 2), openLibrary(core, 2)]
   })[subject]().map(c);
-  const got = (await Promise.all(plan)).flat();
+  const extraSrc = [isArabicQuranic(topic) ? curated(CURATED_ARABIC) : null, /c\+\+/i.test(topic) ? curated(CURATED_CPP) : null, /c\+\+/i.test(topic) ? cppGuidelines(core, 3) : null].filter(Boolean).map(c);
+  const got = (await Promise.all(extraSrc.concat(plan))).flat().filter(x => !NOT_FOUNDATION.test(x.title + ' ' + (x.excerpt || '').slice(0, 200)));
   const seen = new Set(), list = [];
   for (const s of got) { if (seen.has(s.url)) continue; seen.add(s.url); list.push(s); }
   // authoritative first (sort is stable, so the specific query's hits lead); the encyclopedia is capped at two and only supplements
-  const cap = { reference: 3, textbook: 4, scholarly: 3, supplementary: 2, further: 2 }, n = {};
-  const kept = list.sort((a, b) => TIER[a.tier] - TIER[b.tier]).filter(s => (n[s.tier] = (n[s.tier] || 0) + 1) <= cap[s.tier]).slice(0, 10);
+  const cap = { reference: isArabicQuranic(topic) || /c\+\+/i.test(topic) ? 6 : 3, textbook: isArabicQuranic(topic) ? 6 : 4, scholarly: isArabicQuranic(topic) ? 1 : 3, supplementary: isArabicQuranic(topic) ? 0 : 2, further: 2 }, n = {};
+  const kept = list.sort((a, b) => TIER[a.tier] - TIER[b.tier]).filter(s => (n[s.tier] = (n[s.tier] || 0) + 1) <= cap[s.tier]).slice(0, isArabicQuranic(topic) ? 12 : 10);
   return kept.map((s, i) => ({ id: 'S' + (i + 1), ...s, role: ROLE[s.tier], retrieved: today() }));
 }
 research.subjectOf = subjectOf;
@@ -188,9 +232,10 @@ async function lesson(args, progress = async () => true) {
   const f = findLesson(p, String(args.lesson_id || '')); if (!f) throw Object.assign(new Error('Unknown lesson'), { permanent: true });
   if (f.l.content) return { ok: true, program_id: p.id, lesson_id: f.l.id, cached: true };
   await progress({ step: 'Writing the lesson: ' + f.l.title, pct: 30 });
-  let src = p.sources || [];
-  // Courses built before tiered research: research again before teaching and ADD the better sources (nothing removed, ids kept)
-  if (!src.some(x => x.tier)) { src = await upgradeSources(p).catch(() => src); }
+  if (needsRefresh(p)) { await refresh({}, p).catch(() => null); const q = (await db(`las_programs?select=*&id=eq.${p.id}`))[0]; if (q) { Object.assign(p, q); } }
+  const f2 = findLesson(p, f.l.id); if (f2) { f.l = f2.l; f.m = f2.m; }
+  let src = (p.sources || []).filter(x => !x.retired);
+  if (!src.some(x => x.tier)) { src = (await upgradeSources(p).catch(() => src)).filter(x => !x.retired); }
   const AUTH = ['reference', 'textbook', 'scholarly'], mine = src.filter(x => f.l.sources.includes(x.id));
   const use = [...new Map([...src.filter(x => AUTH.includes(x.tier)).slice(0, 4), ...mine, ...(mine.length ? [] : src.filter(x => x.citable !== false).slice(0, 2))].map(x => [x.id, x])).values()].slice(0, 6);
   const relig = RELIGIOUS.test(p.topic) ? '\nReligious topic: never write Quran verses, hadith text or rulings from memory; point to where to read and to a qualified teacher.' : '';
@@ -230,6 +275,44 @@ async function upgradeSources(p) {
   await db(`las_programs?id=eq.${p.id}`, { method: 'PATCH', body: { sources: all } });
   return all;
 }
+// ---- Safe in-place research refresh for an existing course ----
+// Re-researches the topic, retires unsuitable sources (kept on file with the reason, ids unchanged so old citations
+// still resolve), maps every lesson to sources that match its own title and objectives, and marks already-written
+// lessons for rewriting so their text and citations are regenerated together on next open. Progress, quiz scores,
+// spaced-repetition state, notes and key terms are untouched; nothing is deleted.
+const RESEARCH_V = 2;
+function retireReason(x, topic) {
+  if (NOT_FOUNDATION.test(x.title + ' ' + (x.excerpt || '').slice(0, 300))) return 'Contested academic hypothesis: not a foundation for beginner instruction';
+  if ((x.publisher === 'Wikipedia' || x.type === 'encyclopedia' || x.tier === 'supplementary') && isArabicQuranic(topic)) return 'General encyclopedia article: replaced by subject-specific teaching sources';
+  return null;
+}
+function needsRefresh(p) { return p && p.syllabus && (p.hub || {}).research_v !== RESEARCH_V && ((p.sources || []).some(x => !x.retired && (!x.tier || retireReason(x, p.topic))) || (/c\+\+/i.test(p.topic) && !(p.sources || []).some(x => x.tier === 'reference'))); }
+function mapLesson(l, live, topic) {
+  const text = [l.title].concat(l.objectives || []).join(' '), ts = stems(topic);
+  const scored = live.filter(x => x.citable !== false).map(x => [x, (x.keys && new RegExp(x.keys, 'i').test(text) ? 4 : 0) + (supports(text, x, ts) ? 2 : 0) + (3 - (TIER[x.tier] || 3))]).filter(([, k]) => k >= 4);
+  return scored.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([x]) => x.id);
+}
+async function refresh(b, given) {
+  const id = given ? given.id : String(b.program_id || ''); if (!UUID.test(id)) return { ok: false, error: 'Unknown programme' };
+  const p = given || (await db(`las_programs?select=*&id=eq.${id}`))[0]; if (!p) return { ok: false, error: 'Unknown programme' };
+  const fresh = await research(p.topic).catch(() => []);
+  if (!fresh.length) return { ok: false, error: "I couldn't reach the research sources just now, so nothing was changed." };
+  const old = (p.sources || []).map(x => ({ ...x })), byUrl = new Map(old.map(x => [x.url, x]));
+  let n = old.reduce((m, x) => Math.max(m, +String(x.id).slice(1) || 0), 0); const added = [];
+  for (const f of fresh) { const o = byUrl.get(f.url); if (o) { Object.assign(o, { ...f, id: o.id }); delete o.retired; delete o.retired_reason; } else { const x = { ...f, id: 'S' + (++n) }; old.push(x); added.push(x.id); } }
+  const freshUrls = new Set(fresh.map(x => x.url)), retired = [];
+  for (const x of old) { if (freshUrls.has(x.url)) continue; const why = retireReason(x, p.topic) || (!x.tier ? 'Older research replaced by subject-specific sources' : null); if (why && !x.retired) { x.retired = true; x.retired_reason = why; x.retired_at = today(); retired.push(x.title); } }
+  const live = old.filter(x => !x.retired);
+  const fs2 = (await db(`las_programs?select=syllabus,hub&id=eq.${p.id}`))[0] || p, hub = fs2.hub || {}, rewrite = [], remapped = [];
+  for (const m of (fs2.syllabus || {}).modules || []) for (const l of m.lessons) {
+    const before = (l.sources || []).join(','); l.sources = mapLesson(l, live, p.topic); if (l.sources.join(',') !== before) remapped.push(l.id);
+    if (l.content) { (l.previous_versions = l.previous_versions || []).push({ written_at: l.content.written_at || null, archived_at: new Date().toISOString(), reason: 'research refresh', summary: l.content.summary || '' }); delete l.content; l.rewrite = 'pending'; rewrite.push(l.id);
+      hub.summaries = (hub.summaries || []).filter(x => x.lesson !== l.id); hub.examples = (hub.examples || []).filter(x => x.lesson !== l.id); }
+  }
+  hub.research_v = RESEARCH_V; (hub.research_log = hub.research_log || []).push({ at: new Date().toISOString(), added: added.length, retired, remapped: remapped.length, rewrite: rewrite.length });
+  await db(`las_programs?id=eq.${p.id}`, { method: 'PATCH', body: { sources: old, syllabus: fs2.syllabus, hub, updated_at: new Date().toISOString() } });
+  return { ok: true, program_id: p.id, added: added.length, retired, remapped: remapped.length, rewrite };
+}
 // Spaced repetition (SM-2 style, simplified): strong answers push the next review out, weak ones bring it back tomorrow.
 const STEPS = [1, 3, 7, 14, 30, 60], MASTERY = 80;
 async function submitQuiz(b) {
@@ -254,14 +337,14 @@ async function submitQuiz(b) {
   const mastered = Object.values(pr.scores).filter(v => v >= MASTERY).length, ach = new Set((hub.achievements || []).map(a => a.key)), gained = [];
   const award = (key, title) => { if (!ach.has(key)) { ach.add(key); gained.push({ key, title, at: today() }); } };
   award('first', 'First lesson completed');
-  if (score * 100 >= MASTERY) award('mastery1', 'First lesson mastered (80%+)');
+  if (score * 100 >= MASTERY) award('mastery1', 'First lesson understood (80%+ on its quiz)');
   if (score === 1) award('perfect', 'A perfect quiz');
-  if (mastered >= 5) award('mastery5', 'Five lessons mastered');
-  for (const m of p.syllabus.modules) if (m.lessons.every(l => (pr.scores[l.id] || 0) >= MASTERY)) award('mod:' + m.id, 'Module mastered: ' + m.title);
+  if (mastered >= 5) award('mastery5', 'Five lessons understood on assessment');
+  for (const m of p.syllabus.modules) if (m.lessons.every(l => (pr.scores[l.id] || 0) >= MASTERY)) award('mod:' + m.id, 'Module understood on assessment: ' + m.title);
   if (pr.done.length >= total) award('complete', 'Course completed');
   hub.achievements = (hub.achievements || []).concat(gained);
   await db(`las_programs?id=eq.${p.id}`, { method: 'PATCH', body: { progress: pr, hub, status: pr.done.length >= total ? 'completed' : p.status === 'completed' ? 'active' : p.status, updated_at: new Date().toISOString() } });
-  return { ok: true, score: Math.round(score * 100), mastered: score * 100 >= MASTERY, marks, next_review: next, review_in_days: days, done: pr.done.length, mastered_count: mastered, total, weak: hub.weak.filter(w => w.lesson === f.l.id).length, achievements: gained, next_difficulty: level({ progress: pr, hub }).key };
+  return { ok: true, score: Math.round(score * 100), mastered: score * 100 >= MASTERY, practical: ['programming', 'language', 'business'].includes((p.profile && p.profile.subject) || subjectOf(p.topic)), assessed_note: 'An 80% quiz shows assessed understanding, not proven practical skill.', marks, next_review: next, review_in_days: days, done: pr.done.length, mastered_count: mastered, total, weak: hub.weak.filter(w => w.lesson === f.l.id).length, achievements: gained, next_difficulty: level({ progress: pr, hub }).key };
 }
 async function due() {
   const rows = await db(`las_attempts?select=program_id,item,score,next_review,created_at&order=id.desc&limit=400`).catch(() => []);
@@ -302,10 +385,11 @@ async function suggestions() {
 }
 async function get(id) {
   if (!UUID.test(String(id))) return { ok: false, error: 'Unknown programme' };
-  const p = (await db(`las_programs?select=*&id=eq.${id}`))[0]; if (!p) return { ok: false, error: 'Unknown programme' };
+  let p = (await db(`las_programs?select=*&id=eq.${id}`))[0]; if (!p) return { ok: false, error: 'Unknown programme' };
+  if (needsRefresh(p)) { const r = await refresh({}, p).catch(() => null); if (r && r.ok) p = (await db(`las_programs?select=*&id=eq.${id}`))[0]; }
   const syl = p.syllabus ? { ...p.syllabus, modules: p.syllabus.modules.map(m => ({ ...m, lessons: m.lessons.map(publicLesson) })) } : null;
   const TR = x => TIER[x.tier] || (x.type === 'scholarly' ? 2 : 3); // authoritative first on screen; ids (and citations) unchanged
-  return { ok: true, id: p.id, topic: p.topic, profile: p.profile, status: p.status, syllabus: syl, sources: (p.sources || []).slice().sort((a, b) => TR(a) - TR(b)), hub: p.hub, progress: p.progress, created_at: p.created_at };
+  return { ok: true, id: p.id, topic: p.topic, profile: p.profile, status: p.status, syllabus: syl, sources: (p.sources || []).filter(x => !x.retired).sort((a, b) => TR(a) - TR(b)), retired_sources: (p.sources || []).filter(x => x.retired).map(x => ({ id: x.id, title: x.title, publisher: x.publisher, reason: x.retired_reason, at: x.retired_at })), hub: p.hub, progress: p.progress, created_at: p.created_at };
 }
 async function note(b) {
   if (!UUID.test(String(b.program_id || ''))) return { ok: false };
@@ -317,9 +401,9 @@ async function note(b) {
 async function archive(b) { if (!UUID.test(String(b.program_id || ''))) return { ok: false }; await db(`las_programs?id=eq.${b.program_id}`, { method: 'PATCH', body: { status: 'archived' } }); return { ok: true }; }
 async function contextLine() {
   const L = await list().catch(() => null); if (!L || !L.programs.length) return '';
-  return L.programs.slice(0, 4).map(p => `"${p.title}" ${p.done}/${p.total} lessons, ${p.mastered} mastered${p.weak ? ', ' + p.weak + ' to revise' : ''}${p.status === 'building' ? ' (building)' : ''}`).join('; ') + (L.due.length ? `. Reviews due: ${L.due.slice(0, 3).map(d => d.lesson).join(', ')}` : '');
+  return L.programs.slice(0, 4).map(p => `"${p.title}" ${p.done}/${p.total} lessons, ${p.mastered} understood on assessment (quiz 80%+; not proof of practical skill)${p.weak ? ', ' + p.weak + ' to revise' : ''}${p.status === 'building' ? ' (building)' : ''}`).join('; ') + (L.due.length ? `. Reviews due: ${L.due.slice(0, 3).map(d => d.lesson).join(', ')}` : '');
 }
-module.exports = { upgradeSources, research, subjectOf, supports, verified, level, suggestions, build, lesson, submitQuiz, due, list, get, note, archive, contextLine, cites, _setGen, _setFetch, STEPS };
+module.exports = { refresh, needsRefresh, NOT_FOUNDATION, CURATED_ARABIC, upgradeSources, research, subjectOf, supports, verified, level, suggestions, build, lesson, submitQuiz, due, list, get, note, archive, contextLine, cites, _setGen, _setFetch, STEPS };
 const SX = require('./_seamless');
 SX.register('las_build', (a, p) => build(a, p));
 SX.register('las_lesson', (a, p) => lesson(a, p));
