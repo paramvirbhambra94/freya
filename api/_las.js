@@ -188,7 +188,11 @@ async function lesson(args, progress = async () => true) {
   const f = findLesson(p, String(args.lesson_id || '')); if (!f) throw Object.assign(new Error('Unknown lesson'), { permanent: true });
   if (f.l.content) return { ok: true, program_id: p.id, lesson_id: f.l.id, cached: true };
   await progress({ step: 'Writing the lesson: ' + f.l.title, pct: 30 });
-  const src = p.sources || [], use = f.l.sources.length ? src.filter(s => f.l.sources.includes(s.id)) : src.slice(0, 4);
+  let src = p.sources || [];
+  // Courses built before tiered research: research again before teaching and ADD the better sources (nothing removed, ids kept)
+  if (!src.some(x => x.tier)) { src = await upgradeSources(p).catch(() => src); }
+  const AUTH = ['reference', 'textbook', 'scholarly'], mine = src.filter(x => f.l.sources.includes(x.id));
+  const use = [...new Map([...src.filter(x => AUTH.includes(x.tier)).slice(0, 4), ...mine, ...(mine.length ? [] : src.filter(x => x.citable !== false).slice(0, 2))].map(x => [x.id, x])).values()].slice(0, 6);
   const relig = RELIGIOUS.test(p.topic) ? '\nReligious topic: never write Quran verses, hadith text or rulings from memory; point to where to read and to a qualified teacher.' : '';
   const subject = (p.profile && p.profile.subject) || subjectOf(p.topic), lvl = level(p);
   const r = await gen([{ text: `Write one lesson for ${p.profile.level || 'a beginner'} learner, about ${p.profile.minutes || 20} minutes. British English, warm and clear.
@@ -217,6 +221,14 @@ ${srcText(use) || '(none: no citations)'}${relig}` }], LES, { timeout: 40000, ma
   if (content.example) { hub.examples = (hub.examples || []).filter(x => x.lesson !== f.l.id); hub.examples.push({ lesson: f.l.id, title: f.l.title, text: content.example }); }
   await db(`las_programs?id=eq.${p.id}`, { method: 'PATCH', body: { syllabus: fresh.syllabus, hub, updated_at: new Date().toISOString() } });
   return { ok: true, program_id: p.id, lesson_id: f.l.id };
+}
+async function upgradeSources(p) {
+  const old = (p.sources || []).map(x => x.tier ? x : { ...x, tier: x.type === 'scholarly' ? 'scholarly' : 'supplementary', role: x.type === 'scholarly' ? ROLE.scholarly : ROLE.supplementary });
+  const fresh = await research(p.topic), urls = new Set(old.map(x => x.url));
+  let n = old.length; const add = fresh.filter(x => !urls.has(x.url)).map(x => ({ ...x, id: 'S' + (++n) }));
+  const all = old.concat(add);
+  await db(`las_programs?id=eq.${p.id}`, { method: 'PATCH', body: { sources: all } });
+  return all;
 }
 // Spaced repetition (SM-2 style, simplified): strong answers push the next review out, weak ones bring it back tomorrow.
 const STEPS = [1, 3, 7, 14, 30, 60], MASTERY = 80;
@@ -292,7 +304,8 @@ async function get(id) {
   if (!UUID.test(String(id))) return { ok: false, error: 'Unknown programme' };
   const p = (await db(`las_programs?select=*&id=eq.${id}`))[0]; if (!p) return { ok: false, error: 'Unknown programme' };
   const syl = p.syllabus ? { ...p.syllabus, modules: p.syllabus.modules.map(m => ({ ...m, lessons: m.lessons.map(publicLesson) })) } : null;
-  return { ok: true, id: p.id, topic: p.topic, profile: p.profile, status: p.status, syllabus: syl, sources: p.sources, hub: p.hub, progress: p.progress, created_at: p.created_at };
+  const TR = x => TIER[x.tier] || (x.type === 'scholarly' ? 2 : 3); // authoritative first on screen; ids (and citations) unchanged
+  return { ok: true, id: p.id, topic: p.topic, profile: p.profile, status: p.status, syllabus: syl, sources: (p.sources || []).slice().sort((a, b) => TR(a) - TR(b)), hub: p.hub, progress: p.progress, created_at: p.created_at };
 }
 async function note(b) {
   if (!UUID.test(String(b.program_id || ''))) return { ok: false };
@@ -306,7 +319,7 @@ async function contextLine() {
   const L = await list().catch(() => null); if (!L || !L.programs.length) return '';
   return L.programs.slice(0, 4).map(p => `"${p.title}" ${p.done}/${p.total} lessons, ${p.mastered} mastered${p.weak ? ', ' + p.weak + ' to revise' : ''}${p.status === 'building' ? ' (building)' : ''}`).join('; ') + (L.due.length ? `. Reviews due: ${L.due.slice(0, 3).map(d => d.lesson).join(', ')}` : '');
 }
-module.exports = { research, subjectOf, supports, verified, level, suggestions, build, lesson, submitQuiz, due, list, get, note, archive, contextLine, cites, _setGen, _setFetch, STEPS };
+module.exports = { upgradeSources, research, subjectOf, supports, verified, level, suggestions, build, lesson, submitQuiz, due, list, get, note, archive, contextLine, cites, _setGen, _setFetch, STEPS };
 const SX = require('./_seamless');
 SX.register('las_build', (a, p) => build(a, p));
 SX.register('las_lesson', (a, p) => lesson(a, p));

@@ -73,6 +73,14 @@ LAS._setGen(async (parts, schema) => { const t = parts[0].text; prompts.push(t);
     const n = await LAS.note({ program_id: pid, text: 'Start a standing order' }); ok(n.hub.notes.length === 1, 'note saved to the hub');
     const L = await LAS.list(); ok(L.programs.some(p => p.id === pid && p.done === 1 && p.total === 3 && p.mastered === 1 && p.next && p.next.id === l2.id), 'course list shows demonstrated progress (mastered) and the next lesson', JSON.stringify(L.programs.find(p => p.id === pid)));
     const cl = await LAS.contextLine(); ok(/1\/3 lessons/.test(cl) && /Reviews due/.test(cl), 'Freya context line', cl);
+    // a course built before tiered research gets better sources added before its first lesson (nothing removed)
+    { const lg = await D.db('las_programs', { method: 'POST', prefer: 'return=representation', body: { topic: 'Compound interest ' + run, profile: { level: 'beginner', minutes: 15 }, status: 'active', hub: { terms: [], notes: [] }, progress: { done: [], scores: {} },
+        sources: [{ id: 'S1', type: 'encyclopedia', title: 'Compound interest', publisher: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Compound_interest', excerpt: 'Compound interest is interest on interest.' }],
+        syllabus: { title: 'Old course', modules: [{ id: 'm1', title: 'M', lessons: [{ id: 'm1l1', title: 'What interest is', objectives: ['Define interest'], minutes: 10, sources: ['S1'], general: false }] }] } } });
+      await LAS.lesson({ program_id: lg[0].id, lesson_id: 'm1l1' });
+      const G = await LAS.get(lg[0].id), ids = G.sources.map(x => x.id);
+      ok(G.sources.length >= 3 && ids.includes('S1') && G.sources.find(x => x.id === 'S1').tier === 'supplementary' && G.sources[0].tier === 'textbook', 'legacy course: researched again before teaching; better sources added and shown first, old ones kept and labelled', JSON.stringify(G.sources.map(x => x.id + ':' + x.tier)));
+      await D.db(`las_programs?id=eq.${lg[0].id}`, { method: 'DELETE' }); }
     // religious topic guard
     prompts.length = 0; await LAS.build({ topic: 'Tafsir of Surah Al-Fatiha ' + run });
     ok(/do NOT write any Quran verse, hadith text/.test(prompts[0]), 'religious topics: no Quran/hadith text from memory');
