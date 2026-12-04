@@ -304,39 +304,40 @@
   const lvl = v => v < 34 ? 'Low' : v < 67 ? 'Medium' : 'High';
   const simOf = name => S.sim && S.sim.routes.find(x => x.name === name);
   const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o.length ? o : [[]]; };
-  const KIND = { fact: 'Fact from your data', assumption: 'Assumption (not shown by your data)', opinion: "Freya's judgement", general: 'General knowledge' };
+  const KIND = (window.NL && window.NL.KIND) || { fact: 'Observed Data', assumption: 'Unverified Assumption', opinion: 'Inferred Insight', general: 'General Knowledge' };
+  const CONF = c => window.NL ? window.NL.conf(c) : (c ? c + ' Confidence' : '');
   const fmtL = (v, u) => u === '£' ? '£' + fmtN(v) : u === '%' ? Math.round(v) + '%' : fmtN(v) + (u === 'h' ? ' h/week' : u === 'mo' ? ' months' : '');
   const part = (n, i) => n > 1 ? ` (${i + 1} of ${n})` : '';
   function slidesFor(r) {
     const n = r.narration || {}, out = [], win = (r.verdict || {}).route;
     const sc = chunk(r.scanned || [], 6);
-    sc.forEach((c, i) => out.push({ k: 'scan', c, title: 'Possible routes considered' + part(sc.length, i), say: i ? '' : n.scan }));
-    out.push({ k: 'narrow', title: `The ${r.routes.length} strongest routes`, say: n.narrowing });
+    sc.forEach((c, i) => out.push({ k: 'scan', c, title: 'Routes Considered' + part(sc.length, i), say: i ? '' : n.scan }));
+    out.push({ k: 'narrow', title: `The ${r.routes.length} Strongest Routes`, say: n.narrowing });
     r.routes.forEach((x, i) => {
       out.push({ k: 'route', i, title: `Route ${i + 1}: ${x.name}`, say: x.say });
-      out.push({ k: 'demands', i, title: `Route ${i + 1}: what it takes` });
-      const cl = chunk(x.claims || [], 3); if ((x.claims || []).length) cl.forEach((c, j) => out.push({ k: 'claims', i, c, title: `Route ${i + 1}: why${part(cl.length, j)}` }));
+      out.push({ k: 'demands', i, title: `Route ${i + 1}: Requirements` });
+      const cl = chunk(x.claims || [], 3); if ((x.claims || []).length) cl.forEach((c, j) => out.push({ k: 'claims', i, c, title: `Route ${i + 1}: Strategic Rationale${part(cl.length, j)}` }));
     });
-    out.push({ k: 'compare', title: 'Side by side', say: n.comparison });
+    out.push({ k: 'compare', title: 'Route Comparison', say: n.comparison });
     const all = r.routes.flatMap(x => (x.claims || []).map(c => ({ ...c, route: x.name })));
     const facts = all.filter(c => c.kind === 'fact'), fc = chunk(facts, 4);
-    fc.forEach((c, i) => out.push({ k: 'evidence', c, last: i === fc.length - 1, title: 'What your data shows' + part(fc.length, i), say: i ? '' : n.evidence }));
+    fc.forEach((c, i) => out.push({ k: 'evidence', c, last: i === fc.length - 1, title: 'Supporting Evidence' + part(fc.length, i), say: i ? '' : n.evidence }));
     const other = all.filter(c => c.kind !== 'fact'), oc = chunk(other, 4);
-    oc.forEach((c, i) => out.push({ k: 'assume', c, last: i === oc.length - 1, title: 'Assumptions and opinion' + part(oc.length, i) }));
-    if (!r.qualitative) out.push({ k: 'levers', title: 'What would change the picture', say: n.levers });
-    out.push({ k: 'verdict', title: 'The strongest route on the evidence', say: (r.verdict || {}).why && n.verdict, win });
+    oc.forEach((c, i) => out.push({ k: 'assume', c, last: i === oc.length - 1, title: 'Inferred Insights and Assumptions' + part(oc.length, i) }));
+    if (!r.qualitative) out.push({ k: 'levers', title: 'What Would Change the Outcome', say: n.levers });
+    out.push({ k: 'verdict', title: 'Recommendation', say: (r.verdict || {}).why && n.verdict, win });
     return out;
   }
   const row = (k, v) => `<li><span class="pz-k">${esc(k)}</span> <span class="pz-v">${v}</span></li>`;
   function routeCard(x, rank) {
     const sm = simOf(x.name) || {}, u = S.res.metric && S.res.metric.unit, win = (S.res.verdict || {}).route === x.name;
-    return `<li class="pz-card${win ? ' win' : ''}"><p class="pz-h3">${rank ? rank + '. ' : ''}${esc(x.name)}${win ? ' <span class="pz-tag">Freya’s pick</span>' : ''}</p><ul class="pz-facts">
+    return `<li class="pz-card${win ? ' win' : ''}"><p class="pz-h3">${rank ? rank + '. ' : ''}${esc(x.name)}${win ? ' <span class="pz-tag">Freya’s Recommendation</span>' : ''}</p><ul class="pz-facts">
       ${Q() ? row('Risk', lvl(x.risk)) + row('Upside', lvl(x.reward)) : row('Risk', x.risk + ' / 100') + row('Reward', x.reward + ' / 100') + (sm.p_success != null ? row('Runs that work', sm.p_success + '%') : '') + (sm.p50 != null ? row('Likely', esc(fmtV(sm.p50, u))) + row('Range', esc(fmtV(sm.p10, u)) + ' to ' + esc(fmtV(sm.p90, u))) : '')}
       ${x.time_label ? row('Time', esc(x.time_label)) : ''}</ul></li>`;
   }
-  const claimLi = c => `<li class="pz-card"><p class="pz-meta">${esc(KIND[c.kind] || KIND.assumption)} · ${esc(c.confidence || '')} confidence${c.route ? ' · ' + esc(c.route) : ''}</p><p>${esc(c.text)}</p>
+  const claimLi = c => `<li class="pz-card"><p class="pz-meta">${esc(KIND[c.kind] || KIND.assumption)} · ${esc(CONF(c.confidence))}${c.route ? ' · ' + esc(c.route) : ''}</p><p>${esc(c.text)}</p>
       ${c.sources && c.sources.length ? `<p class="pz-meta">Source: ${c.sources.map(esc).join(', ')}</p>` : ''}${c.note ? `<p class="pz-meta">${esc(c.note)}</p>` : ''}
-      ${(c.evidence || []).length || c.would_change ? `<details><summary>Evidence</summary>${(c.evidence || []).map(e => `<p><b>${esc(e.label)}:</b> ${esc(e.text)}</p>`).join('')}${c.would_change ? `<p><b>Would change my mind:</b> ${esc(c.would_change)}</p>` : ''}</details>` : ''}</li>`;
+      ${(c.evidence || []).length || c.would_change ? `<details><summary>Supporting Evidence</summary>${(c.evidence || []).map(e => `<p><b>${esc(e.label)}:</b> ${esc(e.text)}</p>`).join('')}${c.would_change ? `<p><b>What Would Change This:</b> ${esc(c.would_change)}</p>` : ''}</details>` : ''}</li>`;
   const PAGE = {
     scan: (r, s) => { const sc = r.scanned || [], kept = sc.filter(x => x.kept).length;
       return `<p>${fmtN(sc.length)} routes considered, ${kept} kept${Q() ? ' · qualitative read (not enough of your data for numbers)' : ` · ${fmtN(r.simulated_futures)} futures simulated${r.bank_runs ? ` (including ${fmtN(r.bank_runs)} replays of your bank history)` : ''} · ${fmtN(r.facts_considered)} facts from your data`}.</p>
@@ -363,7 +364,7 @@
       <p class="pz-lead">${esc(v.why)}</p>${!Q() && S.sim.winner !== v.route ? `<p class="pz-warn">At these settings the simulation ranks ${esc(S.sim.winner)} first. Freya’s pick weighs things the numbers can’t.</p>` : ''}
       ${r.reality_check ? `<p class="pz-warn"><b>Reality check:</b> ${esc(r.reality_check)}</p>` : ''}
       ${(v.steps || []).length ? `<p class="pz-h3">First steps</p><ol class="pz-bul">${v.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
-      ${v.would_change ? `<p><b>Would change my mind:</b> ${esc(v.would_change)}</p>` : ''}<div id="fx-save" class="pz-save">${saveBlock()}</div>`; }
+      ${v.would_change ? `<p><b>What Would Change This:</b> ${esc(v.would_change)}</p>` : ''}<div id="fx-save" class="pz-save">${saveBlock()}</div>`; }
   };
   function deckView(el) {
     const r = S.res; body.classList.add('fx-present');
@@ -472,7 +473,7 @@
   function legacyView(el) {
     const r = S.legacy;
     el.innerHTML = `<section class="fx-panel"><div class="fx-h"><button class="link" id="fx-lback">‹ Futures</button><span class="fx-small">${ukDate(r.created_at)} · earlier format</span></div><h2>${esc(r.question)}</h2>
-      <ul class="fx-list">${(r.routes || []).map(x => `<li><div class="fx-lg"><strong>${esc(x.name)}${x.name === r.recommended ? ' · Freya’s pick' : ''}</strong><small>risk ${esc(x.risk)} · reward ${esc(x.reward)} · likelihood ${esc(x.likelihood)}</small><p>${esc(x.summary)}</p></div></li>`).join('')}</ul>
+      <ul class="fx-list">${(r.routes || []).map(x => `<li><div class="fx-lg"><strong>${esc(x.name)}${x.name === r.recommended ? ' · Freya’s Recommendation' : ''}</strong><small>Risk ${esc(x.risk)} · Reward ${esc(x.reward)} · Likelihood ${esc(x.likelihood)}</small><p>${esc(x.summary)}</p></div></li>`).join('')}</ul>
       ${r.why ? `<p class="fx-lead">${esc(r.why)}</p>` : ''}<button id="fx-redo">Run it again in the new Futures</button></section>`;
     $('fx-lback').onclick = () => { S.stage = 'home'; show(); };
     $('fx-redo').onclick = () => { S.q = r.question; ask(r.question); };

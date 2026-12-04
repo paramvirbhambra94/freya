@@ -133,7 +133,7 @@
   }
   function feedHtml(d) {
     const ins = d.insights.filter(i => i.kind !== 'question');
-    return `<section class="scard"><h3>Freya's insights</h3>${ins.length ? `<div class="feed">${ins.slice(0, 15).map(i => `<div class="ins ${i.kind}"><span class="ik">${KIND[i.kind] || 'Insight'} · ${fmtDay(i.created_at)}</span><p>${esc(i.text)}</p>${i.data && i.data.rewrites ? i.data.rewrites.map(r => `<div class="rw"><s>${esc(r.original)}</s><b>${esc(r.better)}</b><em>${esc(r.why)}</em></div>`).join('') : ''}${i.kind === 'prep' && i.data ? prepHtml(i.data) : ''}</div>`).join('')}</div>` : '<p class="hint">Drop something in and I’ll tell you what I see.</p>'}</section>`;
+    return `<section class="scard"><h3>Freya's Insights</h3>${ins.length ? `<div class="feed">${ins.slice(0, 15).map(i => `<div class="ins ${i.kind}"><span class="ik">${KIND[i.kind] || 'Insight'} · ${fmtDay(i.created_at)}</span><p>${esc(i.text)}</p>${i.data && i.data.rewrites ? i.data.rewrites.map(r => `<div class="rw"><s>${esc(r.original)}</s><b>${esc(r.better)}</b><em>${esc(r.why)}</em></div>`).join('') : ''}${i.kind === 'prep' && i.data ? prepHtml(i.data) : ''}</div>`).join('')}</div>` : '<p class="hint">Drop something in and I’ll tell you what I see.</p>'}</section>`;
   }
   const qHtml = q => `<div class="qa" data-id="${esc(q.id)}"><span class="ik">${fmtDay(q.at)}</span><p class="qt">${esc(q.text)}</p><form class="qf"><textarea rows="1" placeholder="Type or dictate your answer…" aria-label="Your answer" enterkeyhint="send"></textarea><button aria-label="Send answer">Send</button></form><div class="qx"><button type="button" class="link" data-why="skip">Skip</button><button type="button" class="link" data-why="irrelevant">Not relevant</button></div><p class="qr" hidden></p></div>`;
   const doneHtml = q => `<div class="qd"><p class="qt">${esc(q.text)}</p><p class="qme">${esc(q.answer || '')}</p>${q.reply ? `<p class="qr">${esc(q.reply)}</p>` : ''}<span class="ik">${fmtDay(q.at)}</span></div>`;
@@ -182,29 +182,29 @@
   const prepHtml = p => `<div class="prep"><b>Aim:</b> ${esc(p.objective)}<br><b>Land:</b> ${(p.key_points || []).map(esc).join(' · ')}<br><b>Ask:</b> ${(p.questions || []).map(esc).join(' · ')}<br><b>Watch:</b> ${esc(p.watch_out)}<br><b>Open with:</b> “${esc(p.opener)}”</div>`;
   function itemsHtml(d) {
     if (!d.items.length) return '';
-    return `<section class="scard"><h3>Dropped in</h3><div class="items">${d.items.slice(0, 12).map(i => `<div class="it ${i.status}"><span class="itk">${esc(i.kind)}</span><span class="itt">${esc(i.title || i.name || (i.status === 'analysed' ? i.kind : 'Analysing…'))}</span><span class="itd">${i.status === 'pending' || i.status === 'uploading' ? 'analysing' : i.status === 'failed' ? 'couldn’t read' : fmtDay(i.created_at)}</span></div>`).join('')}</div><p class="hint">Raw files are deleted after 24 hours. I keep only what I learned${d.key === 'body' ? ' (plus small progress thumbnails, if on)' : ''}.</p></section>`;
+    return `<section class="scard"><h3>Recently Added</h3><div class="items">${d.items.slice(0, 12).map(i => `<div class="it ${i.status}"><span class="itk">${esc(i.kind)}</span><span class="itt">${esc(i.title || i.name || (i.status === 'analysed' ? i.kind : 'Analysing…'))}</span><span class="itd">${i.status === 'pending' || i.status === 'uploading' ? 'analysing' : i.status === 'failed' ? 'couldn’t read' : fmtDay(i.created_at)}</span></div>`).join('')}</div><p class="hint">Raw files are deleted after 24 hours. I keep only what I learned${d.key === 'body' ? ' (plus small progress thumbnails, if on)' : ''}.</p></section>`;
   }
   function toolsHtml(d) {
     const k = d.key;
-    if (k === 'body') return `<section class="scard"><h3>Then vs now</h3><div id="tvn" class="tvn"><p class="hint">Add progress photos over time and I'll compare them.</p></div></section>`;
-    if (k === 'connections') return `<section class="scard"><h3>Sharpen before you send</h3><textarea id="sh-t" rows="3" placeholder="Paste the message you're about to send…"></textarea><div class="row l"><input id="sh-to" placeholder="To (e.g. potential match, client)"><button id="sh-go">Sharpen</button></div><div id="sh-out"></div></section>`;
-    if (k === 'mind') return `<section class="scard"><h3>Today's reflection</h3><p class="prompt">${esc(d.prompt_today || 'How is your heart today?')}</p><div class="moods" role="group" aria-label="Mood">${[1, 2, 3, 4, 5].map(n => `<button class="mood" data-v="${n}" aria-label="Mood ${n} of 5">${['😞', '😕', '😐', '🙂', '😄'][n - 1]}</button>`).join('')}</div><textarea id="rf-t" rows="4" placeholder="Write freely. Only you and Freya see this."></textarea><button id="rf-go">Save reflection</button></section>`;
-    if (k === 'work') return `<section class="scard"><h3>Upcoming call prep</h3><div id="ev"><p class="hint">Loading your calendar…</p></div><div class="row l"><input id="pr-t" placeholder="Or describe the call (who, what, why)"><button id="pr-go">Prep me</button></div><div id="pr-out"></div></section>`;
-    if (k === 'vault') return `<section class="scard"><h3>Find anything</h3><form id="vs" class="row l"><input id="vs-q" placeholder="Search receipts, ideas, certificates…" enterkeyhint="search"><button>Search</button></form><div id="vs-out"></div></section>`;
+    if (k === 'body') return `<section class="scard"><h3>Then vs Now</h3><div id="tvn" class="tvn"><p class="hint">Add progress photos over time and I'll compare them.</p></div></section>`;
+    if (k === 'connections') return `<section class="scard"><h3>Refine Before Sending</h3><textarea id="sh-t" rows="3" placeholder="Paste the message you're about to send…"></textarea><div class="row l"><input id="sh-to" placeholder="To (e.g. potential match, client)"><button id="sh-go">Refine</button></div><div id="sh-out"></div></section>`;
+    if (k === 'mind') return `<section class="scard"><h3>Today's Reflection</h3><p class="prompt">${esc(d.prompt_today || 'How is your heart today?')}</p><div class="moods" role="group" aria-label="Mood">${[1, 2, 3, 4, 5].map(n => `<button class="mood" data-v="${n}" aria-label="Mood ${n} of 5">${['😞', '😕', '😐', '🙂', '😄'][n - 1]}</button>`).join('')}</div><textarea id="rf-t" rows="4" placeholder="Write freely. Only you and Freya see this."></textarea><button id="rf-go">Save reflection</button></section>`;
+    if (k === 'work') return `<section class="scard"><h3>Upcoming Call Briefing</h3><div id="ev"><p class="hint">Loading your calendar…</p></div><div class="row l"><input id="pr-t" placeholder="Or describe the call (who, what, why)"><button id="pr-go">Prepare Briefing</button></div><div id="pr-out"></div></section>`;
+    if (k === 'vault') return `<section class="scard"><h3>Search</h3><form id="vs" class="row l"><input id="vs-q" placeholder="Search receipts, ideas, certificates…" enterkeyhint="search"><button>Search</button></form><div id="vs-out"></div></section>`;
     return '';
   }
   function dropHtml(d) {
     const k = d.key, camera = k === 'body' || k === 'vault' || k === 'work';
     const accept = { body: 'image/*,video/*', connections: '.txt,.zip,text/plain,application/zip,image/*', mind: 'image/*,.txt,text/plain,application/pdf', work: 'image/*,application/pdf,.txt,text/plain', vault: 'image/*,application/pdf,.txt,text/plain' }[k];
     const hint = { body: 'Progress photos, meals, gym clips (videos are reduced to keyframes on your phone).', connections: 'WhatsApp export (.txt or .zip, “Without media”), or screenshots. I focus on your side.', mind: 'Journal pages, Qur’an or dua notes, screenshots.', work: 'Documents (PDF), decks, screenshots, call notes.', vault: 'Receipts, certificates, documents, ideas.' }[k];
-    return `<section class="scard drop" id="drop"><h3>Drop something in</h3><p class="hint">${hint}</p><div class="row l">${camera ? `<label class="btnl">Camera<input type="file" accept="image/*" capture="environment" hidden data-up></label>` : ''}${k === 'body' ? `<label class="btnl ghost">Record clip<input type="file" accept="video/*" capture="environment" hidden data-up></label>` : ''}<label class="btnl ghost">Choose files<input type="file" accept="${accept}" multiple hidden data-up></label><button class="ghost" id="paste-b">Paste text</button></div><div id="paste" hidden><textarea id="paste-t" rows="4" placeholder="${k === 'connections' ? 'Paste a conversation or message…' : 'Paste notes, an idea, anything…'}"></textarea><button id="paste-go">Save</button></div><div id="upq"></div></section>`;
+    return `<section class="scard drop" id="drop"><h3>Add a Document</h3><p class="hint">${hint}</p><div class="row l">${camera ? `<label class="btnl">Camera<input type="file" accept="image/*" capture="environment" hidden data-up></label>` : ''}${k === 'body' ? `<label class="btnl ghost">Record clip<input type="file" accept="video/*" capture="environment" hidden data-up></label>` : ''}<label class="btnl ghost">Choose files<input type="file" accept="${accept}" multiple hidden data-up></label><button class="ghost" id="paste-b">Paste text</button></div><div id="paste" hidden><textarea id="paste-t" rows="4" placeholder="${k === 'connections' ? 'Paste a conversation or message…' : 'Paste notes, an idea, anything…'}"></textarea><button id="paste-go">Save</button></div><div id="upq"></div></section>`;
   }
   function renderReady(d) {
     const c = d.config || {};
     body.innerHTML = `<div class="sready">
       <div class="shero">${ring('idle')}<div><p class="kicker">${esc(d.name)}</p><h2>${esc(c.headline || d.name)}</h2><p class="ssum">${esc(c.summary || '')}</p></div></div>
       ${askHtml()}${questionsHtml(d)}${toolsHtml(d)}${dropHtml(d)}${metricsHtml(d)}${feedHtml(d)}
-      ${(c.goals || []).length ? `<section class="scard"><h3>Your goals</h3><ul class="goals">${c.goals.map(g => `<li><b>${esc(g.title)}</b>${g.target ? ` · ${esc(g.target)}` : ''}${g.by ? ` · ${esc(g.by)}` : ''}</li>`).join('')}</ul>${(c.coaching_plan || []).length ? `<h3 class="sub">The plan</h3><ul class="plan">${c.coaching_plan.map(p => `<li><span>${esc(p.phase)}</span>${esc(p.focus)}</li>`).join('')}</ul>` : ''}</section>` : ''}
+      ${(c.goals || []).length ? `<section class="scard"><h3>Goals</h3><ul class="goals">${c.goals.map(g => `<li><b>${esc(g.title)}</b>${g.target ? ` · ${esc(g.target)}` : ''}${g.by ? ` · ${esc(g.by)}` : ''}</li>`).join('')}</ul>${(c.coaching_plan || []).length ? `<h3 class="sub">The plan</h3><ul class="plan">${c.coaching_plan.map(p => `<li><span>${esc(p.phase)}</span>${esc(p.focus)}</li>`).join('')}</ul>` : ''}</section>` : ''}
       ${itemsHtml(d)}
       <section class="scard danger">${d.key === 'body' ? `<label class="tog"><input type="checkbox" id="thumbs" ${d.settings && d.settings.thumbs === false ? '' : 'checked'}><span></span>Keep small progress thumbnails for then vs now</label>` : ''}<button class="link del" id="wipe">Delete everything in this section</button></section>
     </div>`;
@@ -240,7 +240,7 @@
     if (k === 'connections') $('sh-go').onclick = async () => {
       const t = $('sh-t').value.trim(); if (!t) return; const out = $('sh-out'); out.innerHTML = '<p class="hint">Sharpening…</p>';
       const r = await post('/api/state', { action: 'sec_sharpen', section: k, text: t, to: $('sh-to').value }).catch(() => ({}));
-      out.innerHTML = r.ok ? `<div class="shr"><span class="ik">Sharper</span><p>${esc(r.best)}</p><button class="link" data-copy="${esc(r.best)}">Copy</button><span class="ik">Bolder</span><p>${esc(r.alt)}</p><button class="link" data-copy="${esc(r.alt)}">Copy</button>${(r.notes || []).length ? `<ul>${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : `<p class="err">${esc(r.error || "Couldn't sharpen that just now.")}</p>`;
+      out.innerHTML = r.ok ? `<div class="shr"><span class="ik">Sharper</span><p>${esc(r.best)}</p><button class="link" data-copy="${esc(r.best)}">Copy</button><span class="ik">Bolder</span><p>${esc(r.alt)}</p><button class="link" data-copy="${esc(r.alt)}">Copy</button>${(r.notes || []).length ? `<ul>${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : `<p class="err">${esc(r.error || "Unable to refine this right now.")}</p>`;
       out.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard && navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied')));
     };
     if (k === 'mind') {
@@ -261,7 +261,7 @@
   async function doPrep(p) {
     const out = $('pr-out'); out.innerHTML = '<p class="hint">Preparing your brief…</p>';
     const r = await post('/api/state', { action: 'sec_prep', section: 'work', ...p }).catch(() => ({}));
-    out.innerHTML = r.ok ? prepHtml(r) : `<p class="err">${esc(r.error || "Couldn't prep that just now.")}</p>`;
+    out.innerHTML = r.ok ? prepHtml(r) : `<p class="err">${esc(r.error || "Unable to prepare this briefing right now.")}</p>`;
   }
   async function loadTvn() {
     const box = $('tvn'); if (!box) return;
@@ -273,7 +273,7 @@
     box.innerHTML = `<div class="tv"><figure><img src="${a.url}" alt="Then" id="tv-a"><figcaption><select id="tv-sa">${opts(a)}</select></figcaption></figure><figure><img src="${b.url}" alt="Now" id="tv-b"><figcaption><select id="tv-sb">${opts(b)}</select></figcaption></figure></div><button id="tv-go">Compare these</button><p id="tv-out" class="prompt"></p>`;
     const pick = (sel, img, set) => $(sel).onchange = e => { const t = th.find(x => x.id === e.target.value); set(t); $(img).src = t.url; };
     pick('tv-sa', 'tv-a', t => a = t); pick('tv-sb', 'tv-b', t => b = t);
-    $('tv-go').onclick = async () => { if (a.id === b.id) return toast('Pick two different days'); $('tv-out').textContent = 'Looking closely…'; const r = await post('/api/state', { action: 'sec_compare', section: 'body', a: a.id, b: b.id }).catch(() => ({})); $('tv-out').textContent = r.text || "Couldn't compare just now."; };
+    $('tv-go').onclick = async () => { if (a.id === b.id) return toast('Pick two different days'); $('tv-out').textContent = 'Looking closely…'; const r = await post('/api/state', { action: 'sec_compare', section: 'body', a: a.id, b: b.id }).catch(() => ({})); $('tv-out').textContent = r.text || "Unable to compare these right now."; };
   }
 
   // ---------------- uploads (compressed on the phone first) ----------------

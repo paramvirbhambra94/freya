@@ -62,7 +62,7 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
     if (!(await p.$('#nx-sleepfs:not([hidden])'))) probs.push(tag + ': night screen not shown'); await audit('sleep-night');
     await p.evaluate(() => { window.__sleepMinMin = 0; }); await p.click('#nx-sfs-stop'); await p.waitForTimeout(600);
     await p.click('#nx-sheet-body [data-t="5"]').catch(() => probs.push(tag + ': no tiredness question')); await p.waitForTimeout(1500);
-    if (!/Your night/.test(await p.textContent('#nx-sheet-title'))) probs.push(tag + ': no morning summary'); await audit('sleep-summary');
+    if (!/Your night/i.test(await p.textContent('#nx-sheet-title'))) probs.push(tag + ': no morning summary'); await audit('sleep-summary');
     await p.evaluate(() => document.getElementById('nx-sheet-back').click()).catch(() => {}); await p.waitForTimeout(300);
     await p.evaluate(() => window.freyaNeuro.go('home')); await p.waitForTimeout(1500);
     if (!/Last:/.test(await p.textContent('#nx-slh-t').catch(() => ''))) probs.push(tag + ': Home Sleep Focus card has no last night');

@@ -560,7 +560,7 @@ async function connect(isReconnect) {
   const tk = await getToken(q);
   if (tk.status === 401) { showLock(); throw new Error('Locked. Unlock with your fingerprint first.'); }
   const j = tk.j;
-  if (!tk.ok || !j.token) throw new Error(j.error || "Couldn't reach her brain. Try again in a moment.");
+  if (!tk.ok || !j.token) throw new Error(j.error || "Freya is unavailable right now. Please try again shortly.");
   if (window.freyaTiming) freyaTiming.token = Math.round(performance.now() - freyaTiming.t0);
   model = j.model; mode = j.mode || 'companion';
   await new Promise((resolve, reject) => {

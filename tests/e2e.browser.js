@@ -157,7 +157,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   ok(ks[0] === 'scan' && ks.includes('route') && ks.includes('compare') && ks.includes('levers') && ks[ks.length - 1] === 'verdict', 'futures: presentation built from the real endpoint (scan, routes, compare, evidence, what-if, verdict)', ks);
   ok(!(await tp.$('#pz input')) && !(await tp.$('#fx-track, .fx-slide')), 'futures: no sliders, radios or slide tracks');
   const atx = await tp.evaluate(() => (async () => { const S = window.freyaFutures.state(), out = []; for (let i = 0; i < S.slides.length; i++) { await window.freyaFutures.tool('futures_slide', { index: i }); out.push(document.getElementById('pz').textContent); } return out.join(' '); })());
-  ok(/Assumption[^·]*·[^·]*·[^]*TEST unsourced fact|TEST unsourced fact/.test(atx) && /Assumption \(not shown by your data\)/.test(atx), 'futures: an uncited "fact" is shown as an assumption');
+  ok(/Assumption[^·]*·[^·]*·[^]*TEST unsourced fact|TEST unsourced fact/.test(atx) && /Unverified Assumption/.test(atx), 'futures: an uncited "fact" is shown as an assumption');
   const lv = JSON.parse(await T('futures_lever', { lever: 'hours_per_week', value: 30 }));
   ok(lv.futures_simulated_now > 0, 'futures: what-if re-runs the simulation', lv);
   await tp.evaluate(() => window.freyaFutures.tool('futures_slide', { index: window.freyaFutures.state().slides.length - 1 })); await tp.waitForTimeout(500);

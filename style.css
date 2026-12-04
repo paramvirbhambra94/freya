@@ -1609,3 +1609,23 @@ body.fx-present.fx-live:not(.mini) main{padding-bottom:calc(var(--pzh,112px) + v
 body.fx-present #appbar{display:none!important}
 body.fx-present:not(.mini) main{padding-top:calc(var(--st,0px) + 14px)!important}
 #fx-narr[data-live]{border-color:#37d6cf;color:#bdf3ef}
+
+/* ---- UI refinement (t214u, 4 Dec): content reflows at large Android text instead of widening the page ---- */
+/* Root cause: grid/flex children kept their min-content width, and nowrap buttons ("Start Sleep Focus",
+   "Add on This Device") forced cards wider than the viewport at 200% text. Captions, orb and the Futures
+   presentation (#pz) are excluded. */
+main :is(div,section,article,li,form,details,ul,ol,p):not(#pz *){min-width:0}
+main :is(button,a,.ghost,.nx-wide,.link,.nx-tag,.nx-cmtag,.lf-prio-n):not(#pz *){white-space:normal!important;overflow-wrap:break-word;max-width:100%}
+main :is(p,li,h1,h2,h3,h4,small,strong,span,summary):not(#pz *){overflow-wrap:break-word}
+.nx-ctl{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.nx-ctl .nx-side{min-width:0;flex-wrap:wrap;text-align:center;padding:4px 6px}
+/* two-up tiles fall back to one column when the text is enlarged (em-based, so it follows Android font size) */
+.ls-qa,.vl-cats{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr))}
+.ls-qa button{grid-template-columns:28px minmax(0,1fr);min-width:0}
+.nx-secrow{flex-wrap:wrap}
+.nx-secrow>*{min-width:0}
+.nx-secrow button{flex-shrink:1}
+.nx-brief li .tx{text-align:left}
+/* bottom nav: at enlarged text, labels stay inside their own tab instead of running into the next one */
+#n-nav button{min-width:0}
+#n-nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
