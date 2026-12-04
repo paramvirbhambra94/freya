@@ -261,7 +261,8 @@ async function sleepDelete(id) { if (!/^[0-9a-f-]{36}$/.test(String(id))) return
 
 // ---------------- Vault: your trajectory ----------------
 async function trajectory() {
-  const date = london().date, a0 = dayStr(date, -6), b0 = dayStr(date, -13), b1 = dayStr(date, -7);
+  // Equivalent periods: the last 7 COMPLETE days against the 7 before (today is partial, so it is left out).
+  const today = london().date, date = dayStr(today, -1), a0 = dayStr(today, -7), b0 = dayStr(today, -14), b1 = dayStr(today, -8);
   const p = await getProfile(), isl = islamicOn(p);
   const [habits, logs, ph, sleep] = await Promise.all([
     db('habits?select=id,name,kind&active=eq.true'),
@@ -278,12 +279,18 @@ async function trajectory() {
     else ((d > 0) === higherBetter ? good : bad).push(item);
   };
   const inRange = (d, from, to) => d >= from && d <= to;
-  const rate = (ids, from, to) => { const days = 7, done = logs.filter(l => ids.includes(l.habit_id) && inRange(l.day, from, to) && DONE.includes(l.status)).length; return ids.length ? done / (ids.length * days) * 100 : null; };
+  // A day with no record is unknown, not a failure: rates use only the days that were actually recorded,
+  // and a period with fewer than 3 recorded days is left out as incomplete.
+  const recDays = (ids, from, to) => new Set(logs.filter(l => ids.includes(l.habit_id) && inRange(l.day, from, to)).map(l => l.day)).size;
+  const rate = (ids, from, to) => { const n = recDays(ids, from, to); if (!ids.length || n < 3) return null; const done = logs.filter(l => ids.includes(l.habit_id) && inRange(l.day, from, to) && DONE.includes(l.status)).length; return done / (ids.length * n) * 100; };
+  const gap = (label, ids) => { const x = recDays(ids, a0, date), y = recDays(ids, b0, b1); if (x < 3 || y < 3) stale.push({ label, reason: `incomplete records (${x} of 7 days recorded this week, ${y} the week before)` }); };
   const hab = habits.filter(h => h.kind !== 'prayer').map(h => h.id), pr = habits.filter(h => h.kind === 'prayer').map(h => h.id);
-  if (hab.length) cmp('Habits kept', rate(hab, a0, date), rate(hab, b0, b1), '%', true, `${hab.length} habits, last 7 days vs the 7 before`);
+  if (hab.length) { gap('Habits kept', hab); cmp('Habits kept', rate(hab, a0, date), rate(hab, b0, b1), '%', true, `${hab.length} habits, on the days you recorded`); }
   if (isl && pr.length) {
     const cnt = (f, t) => logs.filter(l => pr.includes(l.habit_id) && inRange(l.day, f, t) && DONE.includes(l.status)).length;
-    cmp('Salah logged', cnt(a0, date), cnt(b0, b1), 'of 35', true, 'prayer tracker (verified logs count)');
+    // Fewer evidence records is not missed prayers: a drop is shown as "holding" with a note, never as a failure.
+    const x = cnt(a0, date), y = cnt(b0, b1);
+    if (x || y) { const it = { label: 'Salah recorded with evidence', now: x, before: y, unit: 'of 35', change: (x - y > 0 ? '+' : '') + (x - y), evidence: 'verified records only; no record does not mean missed', why: { reason: 'Prayers Freya verified, last 7 complete days against the 7 before. A prayer with no record is unknown, never counted as missed.', sources: [{ label: 'prayer tracker', at: new Date().toISOString() }], confidence: 'high' } }; (x > y ? good : steady).push(it); }
   }
   const avg = (f, t, k) => { const v = ph.filter(d => inRange(d.day, f, t) && d[k] != null).map(d => d[k]); return v.length >= 3 ? v.reduce((x, y) => x + y, 0) / v.length : null; };
   cmp('Daily steps', avg(a0, date, 'steps'), avg(b0, b1, 'steps'), 'steps/day', true, 'phone awareness');
@@ -304,7 +311,7 @@ async function trajectory() {
   cmp('Sleep Focus session length', sl(a0, date), sl(b0, b1), 'h/night', true, 'Sleep Focus (session length, not proven sleep)');
   const total = good.length + bad.length + steady.length;
   const verdict = total < 2 ? 'Not enough data yet' : good.length > bad.length ? 'Moving up' : bad.length > good.length ? 'Room to grow' : 'Holding steady';
-  return { period: { now: `${a0} to ${date}`, before: `${b0} to ${b1}`, now_from: a0, now_to: date, before_from: b0, before_to: b1 }, verdict, score: good.length - bad.length, good, bad, steady, stale, measured: total, note: 'Compares your last 7 days with the 7 before, from your own records only. Missing sources are left out, not guessed.' };
+  return { period: { now: `${a0} to ${date}`, before: `${b0} to ${b1}`, now_from: a0, now_to: date, before_from: b0, before_to: b1 }, verdict, score: good.length - bad.length, good, bad, steady, stale, measured: total, note: 'Compares your last 7 complete days with the 7 before, from your own records only. Days with no record count as unknown, never as failures; incomplete sources are left out.' };
 }
 
 // ---------------- Futures (outcome simulation, evidence-based) ----------------

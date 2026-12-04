@@ -301,9 +301,11 @@
     const n = r.narration || {}, out = [];
     out.push({ k: 'scan', title: 'Scanning the possibilities', say: n.scan });
     out.push({ k: 'narrow', title: `The ${r.routes.length} strongest routes`, say: n.narrowing });
-    r.routes.forEach((x, i) => out.push({ k: 'route', i, title: `Route ${i + 1}: ${x.name}`, say: x.say }));
+    // Portrait deck: each route is two slides (the outcome, then what it takes and why) so nothing is crammed.
+    r.routes.forEach((x, i) => { out.push({ k: 'route', i, title: `Route ${i + 1}: ${x.name}`, say: x.say }); out.push({ k: 'routewhy', i, title: `Route ${i + 1}: what it takes` }); });
     out.push({ k: 'compare', title: 'Side by side', say: n.comparison });
     out.push({ k: 'evidence', title: 'The evidence', say: n.evidence });
+    out.push({ k: 'evidence2', title: 'Assumptions and opinion' });
     if (!r.qualitative) out.push({ k: 'levers', title: 'What if…', say: n.levers });
     out.push({ k: 'verdict', title: 'The strongest route on the evidence', say: (r.verdict || {}).why && n.verdict });
     return out;
@@ -360,7 +362,7 @@
   const sayLine = s => s && s.say ? `<p class="fx-say"><b>Freya</b>${esc(s.say)}</p>` : '';
   function fillSlide(i) {
     const s = S.slides[i], el = $('fx-s' + i); if (!el) return; const r = S.res;
-    el.innerHTML = `<p class="fx-k">${i + 1} · ${esc(s.title)}</p>` + ({ scan: slScan, narrow: slNarrow, route: slRoute, compare: slCompare, evidence: slEvidence, levers: slLevers, verdict: slVerdict })[s.k](r, s) + sayLine(s);
+    el.innerHTML = `<p class="fx-k">${i + 1} · ${esc(s.title)}</p>` + ({ scan: slScan, narrow: slNarrow, route: slRoute, routewhy: slRouteWhy, compare: slCompare, evidence: slEvidence, evidence2: slEvidence2, levers: slLevers, verdict: slVerdict })[s.k](r, s) + sayLine(s);
     if (s.k === 'verdict') bindVerdict(el);
     el.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const d = b.nextElementSibling; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); });
   }
@@ -373,11 +375,11 @@
   }
   const tree = sc => `<ul class="fx-tree">${sc.map(x => `<li class="${x.kept ? 'kept' : 'drop'}"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 0 V14 Q2 20 10 20 H26"/><circle cx="24" cy="20" r="3.4"/></svg><div><strong>${esc(x.name)}</strong><small>${x.kept ? 'Kept · ' : 'Dropped · '}${esc(x.reason)}</small></div></li>`).join('')}</ul>`;
   function slNarrow(r) {
-    if (Q()) return `<h2>The ${r.routes.length} routes worth weighing</h2><ol class="fx-leg">${r.routes.map((x, i) => `<li class="${x.name === (r.verdict || {}).route ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${lvl(x.risk).toLowerCase()} · upside ${lvl(x.reward).toLowerCase()} · ${esc(x.time_label || '')}</small></div></li>`).join('')}</ol>`;
+    if (Q()) return `<h2>The ${r.routes.length} routes worth weighing</h2><ol class="fx-leg fx-path">${r.routes.map((x, i) => `<li class="${x.name === (r.verdict || {}).route ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${lvl(x.risk).toLowerCase()} · upside ${lvl(x.reward).toLowerCase()} · ${esc(x.time_label || '')}</small></div></li>`).join('')}</ol>`;
     const W = 320, H = 220, P = 30, win = (r.verdict || {}).route;
     const dots = r.routes.map((x, i) => { const sm = simOf(x.name) || {}; const cx = P + (W - 2 * P) * x.risk / 100, cy = H - P - (H - 2 * P) * x.reward / 100, rr = 9 + 14 * (sm.p_success || 50) / 100; return `<g class="${x.name === win ? 'win' : ''}"><circle cx="${cx}" cy="${cy}" r="${rr}"/><text x="${cx}" y="${cy + 4}">${i + 1}</text></g>`; }).join('');
     return `<h2>Risk against reward</h2><svg class="fx-bub" viewBox="0 0 ${W} ${H}" role="img" aria-label="Routes plotted by risk and reward"><rect x="${P}" y="${P / 2}" width="${W - 1.5 * P}" height="${H - 1.5 * P}" rx="10"/><text class="ax" x="${W / 2}" y="${H - 6}">risk →</text><text class="ax" x="10" y="${H / 2}" transform="rotate(-90 10 ${H / 2})">reward →</text><text class="q" x="${P + 8}" y="${P + 6}">low risk · high reward</text>${dots}</svg>
-      <ol class="fx-leg">${r.routes.map((x, i) => { const sm = simOf(x.name) || {}; return `<li class="${x.name === win ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${x.risk} · reward ${x.reward} · ${sm.p_success != null ? sm.p_success + '% chance' : ''} · ${esc(x.time_label)}</small></div></li>`; }).join('')}</ol><p class="fx-small">Bubble size = chance it works for you, from ${fmtN(S.sim.runs_per_route)} simulated futures per route.</p>`;
+      <ol class="fx-leg fx-path">${r.routes.map((x, i) => { const sm = simOf(x.name) || {}; return `<li class="${x.name === win ? 'win' : ''}"><b>${i + 1}</b><div><strong>${esc(x.name)}</strong><small>Risk ${x.risk} · reward ${x.reward} · ${sm.p_success != null ? sm.p_success + '% chance' : ''} · ${esc(x.time_label)}</small></div></li>`; }).join('')}</ol><p class="fx-small">Bubble size = chance it works for you, from ${fmtN(S.sim.runs_per_route)} simulated futures per route.</p>`;
   }
   const domain = () => { const a = S.sim.routes; let lo = Math.min(...a.map(x => x.p10)), hi = Math.max(...a.map(x => x.p90)); if (hi - lo < 1) { hi += 1; lo -= 1; } const pad = (hi - lo) * .06; return [lo - pad, hi + pad]; };
   function rangeBar(sm, unit, win) {
@@ -398,18 +400,20 @@
     if (Q()) { const x = r.routes[s.i], win = (r.verdict || {}).route === x.name;
       return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2><p class="fx-lead">${esc(x.summary)}</p>
       <div class="fx-tiles q"><div><small>Risk</small><b class="t">${lvl(x.risk)}</b></div><div><small>Upside</small><b class="t">${lvl(x.reward)}</b></div><div><small>Time</small><b class="t">${esc(x.time_label || '–')}</b></div></div>
-      <p class="fx-k2">What it asks of you</p><ul class="fx-dem">${x.demands.map(d => `<li>${esc(d)}</li>`).join('')}</ul>
-      <div class="fx-ud"><p><b>Likely</b>${esc(x.likely)}</p><p><b>Best case</b>${esc(x.upside)}</p><p><b>Worst case</b>${esc(x.downside)}</p></div>
-      <p class="fx-k2">Why · claim by claim</p><ul class="fx-claims">${x.claims.map(claimCard).join('')}</ul>`; }
+      <div class="fx-ud"><p><b>Likely</b>${esc(x.likely)}</p><p><b>Best case</b>${esc(x.upside)}</p><p><b>Worst case</b>${esc(x.downside)}</p></div>`; }
     const x = r.routes[s.i], sm = simOf(x.name) || {}, u = r.metric.unit, win = (r.verdict || {}).route === x.name;
     const bar = v => `<span class="fx-meter"><i style="width:${v}%"></i></span>`;
     return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2><p class="fx-lead">${esc(x.summary)}</p>
       <div class="fx-tiles"><div><small>Risk</small><b>${x.risk}<span>/100</span></b>${bar(x.risk)}</div><div><small>Reward</small><b>${x.reward}<span>/100</span></b>${bar(x.reward)}</div><div><small>Time</small><b class="t">${esc(x.time_label || Math.round(x.months_to_result) + ' months')}</b></div><div><small>Runs that work</small><b>${sm.p_success != null ? sm.p_success : '–'}<span>%</span></b>${bar(sm.p_success || 0)}</div></div>
       ${x.p_basis ? `<p class="fx-small"><b>That chance rests on:</b> ${esc(x.p_basis)}</p>` : ''}
-      <p class="fx-k2">What it demands from you</p><ul class="fx-dem">${x.demands.map(d => `<li>${esc(d)}</li>`).join('')}${x.hours_per_week ? `<li>About ${fmtN(x.hours_per_week)} hours a week</li>` : ''}${x.savings_per_month ? `<li>About £${fmtN(x.savings_per_month)} a month</li>` : ''}</ul>
       <p class="fx-k2">Likely outcome · ${esc(r.metric.label)}</p>
       <div class="fx-out"><div class="fx-nums"><span><small>Bad case</small>${fmtV(sm.p10, u)}</span><span class="m"><small>Likely</small>${fmtV(sm.p50, u)}</span><span><small>Good case</small>${fmtV(sm.p90, u)}</span></div>${rangeBar(sm, u, win)}${hist(sm)}<p class="fx-small">${fmtN(sm.runs)} simulated futures · 10th to 90th percentile shown. ${esc(x.likely)}</p></div>
-      <div class="fx-ud"><p><b>Upside</b>${esc(x.upside)}</p><p><b>Downside</b>${esc(x.downside)}</p></div>
+      <div class="fx-ud"><p><b>Upside</b>${esc(x.upside)}</p><p><b>Downside</b>${esc(x.downside)}</p></div>`;
+  }
+  function slRouteWhy(r, s) {
+    const x = r.routes[s.i], win = (r.verdict || {}).route === x.name;
+    return `<h2>${esc(x.name)}${win ? '<em>Freya’s pick</em>' : ''}</h2>
+      <p class="fx-k2">What it ${Q() ? 'asks of' : 'demands from'} you</p><ul class="fx-dem">${x.demands.map(d => `<li>${esc(d)}</li>`).join('')}${!Q() && x.hours_per_week ? `<li>About ${fmtN(x.hours_per_week)} hours a week</li>` : ''}${!Q() && x.savings_per_month ? `<li>About £${fmtN(x.savings_per_month)} a month</li>` : ''}</ul>
       <p class="fx-k2">Why · claim by claim</p><ul class="fx-claims">${x.claims.map(claimCard).join('')}</ul>`;
   }
   function slCompare(r) {
@@ -425,12 +429,18 @@
     const grp = k => all.filter(c => c.kind === k);
     const facts = r.facts || [];
     const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li><span>${esc(c.text)}</span><small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
-    return `<h2>What I know, assume and think</h2>
+    return `<h2>What your data shows</h2>
       <p class="fx-srcline">${(r.sources_used || []).length ? `<b>Drawn from</b> ${(r.sources_used || []).map(esc).join(' · ')}` : 'No personal data connected'}</p>
-      ${sec('fact', 'Facts from your data', grp('fact'))}${sec('assumption', 'Assumptions', grp('assumption'))}${sec('opinion', 'Freya’s opinion', grp('opinion'))}${sec('general', 'General knowledge', grp('general'))}
+      ${sec('fact', 'Facts from your data', grp('fact'))}
       ${facts.length ? `<details class="fx-facts"><summary>The ${facts.length} data points used</summary><ul>${facts.map(f => `<li><b>${esc(f.id)}</b> ${esc(f.text)}<small>${esc(f.source)}</small></li>`).join('')}</ul></details>` : ''}
-      ${(r.missing || []).length ? `<div class="fx-eg miss"><p class="fx-k2">Not available (so not used)</p><ul>${r.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="fx-small">${esc(r.disclaimer)}</p>`;
+  }
+  function slEvidence2(r) {
+    const all = r.routes.flatMap(x => x.claims.map(c => ({ ...c, route: x.name }))), grp = k => all.filter(c => c.kind === k);
+    const sec = (k, title, items) => items.length ? `<div class="fx-eg ${k}"><p class="fx-k2"><i class="fx-kind">${KIND[k][0]}</i>${title} · ${items.length}</p><ul>${items.map(c => `<li><span>${esc(c.text)}</span><small>${esc(c.route)}${c.sources && c.sources.length ? ' · ' + c.sources.map(esc).join(', ') : ''}</small></li>`).join('')}</ul></div>` : '';
+    const body = sec('assumption', 'Assumptions', grp('assumption')) + sec('opinion', 'Freya’s opinion', grp('opinion')) + sec('general', 'General knowledge', grp('general'));
+    return `<h2>What I assume and think</h2>${body || '<p class="fx-small">No assumptions or opinions: every claim here comes from your data.</p>'}
+      ${(r.missing || []).length ? `<div class="fx-eg miss"><p class="fx-k2">Not available (so not used)</p><ul>${r.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}`;
   }
   function slLevers(r) {
     const kv = r.key_variables || [];

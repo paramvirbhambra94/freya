@@ -26,12 +26,16 @@ module.exports = withUser(async (req, res) => {
           deen: () => require('./_deen').home(), deen_quran: () => q.surah ? require('./_deen').surah(q.surah) : require('./_deen').quranIndex(),
           deen_duas: () => require('./_deen').duas(), deen_dhikr: () => require('./_deen').dhikr(), deen_support: () => require('./_deen').support(), deen_journey: () => require('./_deen').journey(40),
           vault_records: () => vaultRecords(),
+          memories: () => db('memories?select=id,category,content,source,created_at&order=created_at.desc&limit=500').then(m => ({ memories: m })),
           las: () => require('./_las').list(), las_program: () => require('./_las').get(String(q.id || '')),
           life: async () => { // Unified Life: one Freya-led read across every area + one accountability list
-            const [areas, cm, due, bank] = await Promise.all([require('./_areas').all().catch(() => ({})), COMMIT.list({}).catch(() => ({ open: [] })), require('./_las').due().catch(() => []), require('./_futures').bankView().catch(() => ({ active: [] }))]);
+            const [areas, cm, due, bank, brief, daily, traj] = await Promise.all([require('./_areas').all().catch(() => ({})), COMMIT.list({}).catch(() => ({ open: [], closed: [] })), require('./_las').due().catch(() => []), require('./_futures').bankView().catch(() => ({ active: [] })), NEURO.briefing().catch(() => ({ items: [] })), NEURO.daily().catch(() => ({ goals: [] })), NEURO.trajectory().catch(() => null)]);
             const fut = Object.fromEntries((bank.active || []).map(f => [f.id, f.objective]));
-            const acc = (cm.open || []).slice(0, 12).map(c => ({ id: c.id, what: c.what, due_label: c.due_label, overdue: c.overdue, from: /^future:/.test(c.source_ref || '') ? 'Futures: ' + (fut[String(c.source_ref).slice(7)] || 'a saved future') : 'Commitment' }));
-            return { areas, accountability: acc, reviews: due.slice(0, 5), futures: (bank.active || []).map(f => ({ id: f.id, objective: f.objective, progress: f.progress, attention: f.attention })) };
+            const acc = (cm.open || []).slice(0, 12).map(c => ({ id: c.id, what: c.what, due_at: c.due_at, due_label: c.due_label, overdue: c.overdue, from: /^future:/.test(c.source_ref || '') ? 'Futures: ' + (fut[String(c.source_ref).slice(7)] || 'a saved future') : 'Commitment' }));
+            const futures = (bank.active || []).map(f => ({ id: f.id, objective: f.objective, progress: f.progress, attention: f.attention }));
+            const wk = Date.now() - 7 * 864e5, kept = (cm.closed || []).filter(c => c.status === 'done' && c.done_at && Date.parse(c.done_at) > wk).length;
+            const command = require('./_command').rank({ acc, reviews: due.slice(0, 5), futures, brief: brief.private ? [] : (brief.items || []), goals: daily.goals || [], traj, kept });
+            return { areas, accountability: acc, reviews: due.slice(0, 5), futures, goals: daily.goals || [], private: !!brief.private, command };
           },
           task: () => SX.get(String(q.id || '')), tasks: () => SX.list({ kind: q.kind, active: q.active === '1' }), voice_stats: SX.voiceStats
         }[q.neuro];
@@ -57,6 +61,8 @@ module.exports = withUser(async (req, res) => {
         if (recent.length >= 5 && !recent.some(r => r.dedupe === 'las:' + t.toLowerCase())) return res.status(429).json({ error: "That's five new courses today. Carry on with one you have, and I can build more tomorrow." });
         return res.status(200).json(await SX.start({ kind: 'las_build', args: { topic: t, goal: b.goal, level: b.level, minutes: b.minutes, style: b.style, mode: b.mode }, dedupe: 'las:' + t.toLowerCase() })); }
       case 'las_lesson': return res.status(200).json(await SX.start({ kind: 'las_lesson', args: { program_id: b.program_id, lesson_id: b.lesson_id }, dedupe: 'lesson:' + b.program_id + ':' + b.lesson_id }));
+      case 'memory_edit': { const id = +b.id, t = String(b.content || '').replace(/\s+/g, ' ').trim().slice(0, 2000); if (!id || !t) return res.status(400).json({ error: 'Nothing to save' }); const r = await db(`memories?id=eq.${id}`, { method: 'PATCH', body: { content: t }, prefer: 'return=representation' }); return res.status(r && r.length ? 200 : 404).json(r && r.length ? { ok: true } : { error: 'Not found' }); }
+      case 'memory_delete': { const id = +b.id; if (!id) return res.status(400).json({ error: 'bad id' }); await db(`memories?id=eq.${id}`, { method: 'DELETE' }); return res.status(200).json({ ok: true }); }
       case 'nudge_level': { if (!['fewer', 'normal', 'more'].includes(b.level)) return res.status(400).json({ error: 'bad_level' }); await setProfile('nudge_level', b.level); return res.status(200).json({ ok: true, level: b.level }); }
       case 'deen_log': return res.status(200).json(await require('./_deen').log(b));
       case 'deen_style': return res.status(200).json(await require('./_deen').setStyle(b));
@@ -128,10 +134,10 @@ module.exports = withUser(async (req, res) => {
 // Vault: one organised record of what actually happened across areas (learning, commitments kept, Deen journey).
 async function vaultRecords() {
   const [att, progs, done, deen] = await Promise.all([
-    db('las_attempts?select=program_id,item,kind,next_review,created_at&order=id.desc&limit=12').catch(() => []),
+    db('las_attempts?select=program_id,item,kind,next_review,created_at&order=id.desc&limit=60').catch(() => []),
     db('las_programs?select=id,topic,syllabus&limit=50').catch(() => []),
-    db('neuro_commitments?select=what,done_at&status=eq.done&order=done_at.desc&limit=8').catch(() => []),
-    require('./_deen').guard().then(() => require('./_deen').journey(10)).catch(() => ({ items: [] }))
+    db('neuro_commitments?select=what,done_at&status=eq.done&order=done_at.desc&limit=60').catch(() => []),
+    require('./_deen').guard().then(() => require('./_deen').journey(40)).catch(() => ({ items: [] }))
   ]);
   const title = (p, id) => { for (const m of ((p && p.syllabus && p.syllabus.modules) || [])) for (const l of m.lessons || []) if (l.id === id) return l.title; return id; };
   const out = [];
@@ -139,5 +145,5 @@ async function vaultRecords() {
   done.forEach(c => out.push({ area: 'Commitments', at: c.done_at, text: 'Kept: ' + c.what }));
   (deen.items || []).forEach(d => out.push({ area: 'Deen', at: d.day, text: d.text }));
   out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return { records: out.slice(0, 24) };
+  return { records: out.slice(0, 150) };
 }

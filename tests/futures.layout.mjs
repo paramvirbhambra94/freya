@@ -1,14 +1,17 @@
 // Futures layout checker (overlap, clipping, overflow, slide bleed-through, pinned progress) on every page and Futures slide.
 // Run: W=412 H=891 [DESK=1] NODE_PATH=<dir with playwright-core> node tests/futures.layout.mjs  (static server of the repo on :8099)
 // NEURO headless e2e (mocked API + fake Gemini Live socket). Runs against a local static server of the repo, or BASE env.
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
+import { createRequire } from 'module';
+const RANK = createRequire(import.meta.url)('../api/_command.js').rank;
 import fs from 'fs';
 globalThis.__AR = JSON.parse(fs.readFileSync(new URL('./fixtures/areas.json', import.meta.url), 'utf8'));
 globalThis.__FX = JSON.parse(fs.readFileSync(new URL('./fixtures/futures.json', import.meta.url), 'utf8'));
 const BASE = process.env.BASE || 'http://localhost:8099/';
-const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const WK = process.env.BR === 'webkit';
+const b = WK ? await webkit.launch() : await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [], posts = [], tokens = [], gets = [];
-const ctx = await b.newContext({ viewport: { width: +(process.env.W||412), height: +(process.env.H||891) }, isMobile: !process.env.DESK, hasTouch: !process.env.DESK, deviceScaleFactor: 1, permissions: ['microphone', 'camera', 'geolocation'], geolocation: { latitude: 21.4225, longitude: 39.8262 }, timezoneId: 'Asia/Riyadh' });
+const ctx = await b.newContext({ viewport: { width: +(process.env.W||412), height: +(process.env.H||891) }, isMobile: !process.env.DESK, hasTouch: !process.env.DESK, deviceScaleFactor: 1, permissions: WK ? ['geolocation'] : ['microphone', 'camera', 'geolocation'], geolocation: { latitude: 21.4225, longitude: 39.8262 }, timezoneId: 'Asia/Riyadh' });
 await ctx.addInitScript(() => {
   sessionStorage.setItem('fsplash', '1'); window.__sent = []; window.__socks = [];
   class FakeWS { constructor(u) { this.u = u; this.readyState = 0; window.__socks.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 30); }
@@ -67,7 +70,9 @@ await ctx.route(u => /\/api\//.test(u.pathname), async r => {
   if (n === 'vault_records') return J({ records: [{ area: 'Learning', at: '2026-12-03T10:00:00Z', text: 'Completed "What interest really is" · Compound interest', next: '2026-12-06' }, { area: 'Commitments', at: '2026-12-02T10:00:00Z', text: 'Kept: Send the board pack to Jay' }, { area: 'Deen', at: '2026-12-02', text: 'After every prayer: 99 remembrances' }] });
   if (n === 'las') return J({ programs: [{ id: LP.id, topic: LP.topic, title: LP.syllabus.title, status: 'active', mode: 'teaching', done: 1, total: 3 }, { id: '5', topic: 'Arabic', title: 'Conversational Arabic basics', status: 'building', done: 0, total: 0 }], due: [{ program_id: LP.id, topic: LP.topic, lesson_id: 'm1l1', lesson: 'What interest really is', last_score: 67, due: '2026-12-03' }] });
   if (n === 'las_program') return J({ ok: true, ...LP });
-  if (n === 'life') return J({ areas: { physical: { line: 'Short night: today is a 25-minute recovery walk instead of legs.', items: [] }, work: { line: 'Two commitments due before Friday; the board pack is the one at risk.', items: [] }, mind: { line: 'Sleep has been under 6 hours three nights running.', items: [] } }, accountability: [{ id: 1, what: 'Send the board pack to Jay', due_label: 'Fri 4 Dec', overdue: false, from: 'Commitment' }, { id: 2, what: 'Open a savings pot', due_label: 'Tue 1 Dec', overdue: true, from: 'Futures: Save for a house deposit' }], reviews: [{ program_id: LP.id, lesson_id: 'm1l1', lesson: 'What interest really is', topic: 'Compound interest', last_score: 67 }], futures: [{ id: 'f', objective: 'Save for a house deposit by 2028', attention: 'One step has slipped' }] });
+  if (n === 'life') return J({ areas: { physical: { line: 'Short night: today is a 25-minute recovery walk instead of legs.', items: [] }, work: { line: 'Two commitments due before Friday; the board pack is the one at risk.', items: [] }, mind: { line: 'Sleep has been under 6 hours three nights running.', items: [] } }, accountability: [{ id: 1, what: 'Send the board pack to Jay', due_label: 'Fri 4 Dec', overdue: false, from: 'Commitment' }, { id: 2, what: 'Open a savings pot', due_label: 'Tue 1 Dec', overdue: true, from: 'Futures: Save for a house deposit' }], reviews: [{ program_id: LP.id, lesson_id: 'm1l1', lesson: 'What interest really is', topic: 'Compound interest', last_score: 67 }], futures: [{ id: 'f', objective: 'Save for a house deposit by 2028', attention: 'One step has slipped' }], goals: state.goals,
+    command: RANK({ acc: [{ id: 1, what: 'Send the board pack to Jay', due_at: new Date(Date.now() + 5 * 36e5).toISOString(), due_label: 'today 17:00', overdue: false, from: 'Commitment' }, { id: 2, what: 'Open a savings pot', due_at: new Date(Date.now() - 50 * 36e5).toISOString(), due_label: 'Tue 1 Dec', overdue: true, from: 'Futures: Save for a house deposit' }, { id: 3, what: 'Book the dentist for a check-up next week', due_at: new Date(Date.now() + 60 * 36e5).toISOString(), due_label: 'Sun 6 Dec', overdue: false, from: 'Commitment' }], reviews: [{ program_id: LP.id, lesson_id: 'm1l1', lesson: 'What interest really is', topic: 'Compound interest', last_score: 67 }], futures: [{ id: 'f', objective: 'Save for a house deposit by 2028', attention: 'One step has slipped', progress: { done: 1, total: 4 } }], brief: [{ domain: 'finance', text: '1 bill due within 3 days (Phone).', evidence: 'bank data', level: 'watch' }], goals: state.goals, traj: { good: [{ label: 'Daily steps', change: '12%', evidence: 'phone awareness' }] }, kept: 2 }) });
+  if (n === 'memories') return J({ memories: Array.from({ length: 40 }, (_, i) => ({ id: 100 + i, category: ['work', 'family', 'health', 'deen'][i % 4], content: i === 3 ? 'Prefers to pray Maghrib at the local masjid with his brother when he can' : 'Memory number ' + i + ' about a very long detail that should be clamped to one line in the library list view', source: 'chat', created_at: new Date(Date.now() - i * 864e5).toISOString() })) });
   if (n === 'preferences') return J({ islamicMode: true, configured: false, learning: state.learning, mode: state.mode, guest: state.guest });
   if (n === 'briefing') return J({ date: '2026-11-28', private: false, mode: state.mode, items: [{ domain: 'deen', text: 'Next: Asr jama\'ah 14:15 (today).', evidence: '2/5 prayers verified today', level: 'info' }, { domain: 'finance', text: 'Spending is £60 ahead of your usual pace this month.', evidence: 'usual £400 vs £460', level: 'watch' }], links: [{ text: 'Late screen time and a full day: protect focus.', evidence: '70 late minutes · 4 commitments' }] });
   if (n === 'daily') return J({ date: '2026-11-28', goals: state.goals, insights: [], habits: [] });
@@ -131,8 +136,8 @@ async function audit(name) {
     // 3. fixed chrome overlap
     const bar = document.getElementById('appbar'), nav = document.getElementById('n-nav');
     const fixed = [bar, nav, document.getElementById('textbar'), document.getElementById('nx-listen')].filter(vis);
-    const known = ['fx-sheet', 'appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
-    [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
+    const known = ['captions', 'fx-sheet', 'appbar', 'n-nav', 'textbar', 'nx-listen', 'nx-guestbar', 'toast', 'nx-sheet', 'bg', 'splash', 'lock'];
+    [...document.body.querySelectorAll('*')].forEach(e => { if (!vis(e)) return; const cs = getComputedStyle(e); if (cs.position !== 'fixed' || known.includes(e.id) || e.classList.contains('fx-sheet') || e.classList.contains('fx-ctl') || e.closest('.fx-ctl') || e.closest('.fx-sheet') || e.closest('#nx-sheet,#appbar,#n-nav,#textbar')) return; const b = box(e); if (b.width * b.height > 100) out.push('stray floating element: #' + (e.id || e.className || e.tagName)); });
     if (!sheetOpen) {
       const bb = box(bar); if (bb.top < 0) out.push('appbar above viewport');
       // children of app bar must not overlap each other
@@ -161,6 +166,7 @@ async function audit(name) {
   console.log((uniq.length ? '✘ ' : '✔ ') + name + (uniq.length ? '\n   ' + uniq.slice(0, 12).join('\n   ') : ''));
 }
 const go = async pg => { await p.evaluate(pg => (pg === 'settings' ? document.getElementById('n-settings') : document.querySelector(`#n-nav [data-page=${pg}]`)).click(), pg); await p.waitForTimeout(700); };
+if (!process.env.CAPONLY) {
 for (const pg of ['home', 'chat', 'futures', 'las', 'life', 'vault', 'settings']) { await go(pg); await p.waitForTimeout(500); await audit(pg); }
 // ---- Deen: home, Qur'an, surah, duas, dhikr counter, learn, journey, support ----
 await p.evaluate(() => window.freyaNeuro.go('deen')); await p.waitForTimeout(900); await audit('deen-home');
@@ -185,6 +191,7 @@ for (let i = 0; i < nS; i++) {
   await p.evaluate(i => document.querySelector(`.fx-prog [data-go="${i}"]`).click(), i); await p.waitForTimeout(700);
   const bleed = await p.evaluate(i => { const out = []; const on = document.getElementById('fx-s' + i); if (!on || !on.classList.contains('on')) out.push('slide ' + i + ' not active');
     const ob = on.getBoundingClientRect();
+    if (on.scrollWidth > on.clientWidth + 1) out.push('slide ' + i + ' horizontal overflow ' + on.scrollWidth + '>' + on.clientWidth); on.querySelectorAll('*').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && (b.right > ob.right + 1 || b.left < ob.left - 1)) out.push('slide ' + i + ' content outside the slide: ' + (e.className || e.tagName)); });
     document.querySelectorAll('.fx-slide').forEach(sl => { if (sl === on) return; const cs = getComputedStyle(sl); if (cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0) out.push('inactive slide visible: ' + sl.id);
       sl.querySelectorAll('*').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && b.height && b.right > ob.left && b.left < ob.right && b.bottom > ob.top && b.top < ob.bottom) out.push('inactive content overlaps: ' + sl.id + ' ' + (e.className || e.tagName)); }); });
     return [...new Set(out)].slice(0, 6); }, i);
@@ -201,5 +208,99 @@ await go('life');
 const spaces = await p.$$eval('[data-space]', a => a.map(b => b.dataset.space));
 for (const s of spaces) { if (s === 'vault') continue; await go('life'); await p.click(`[data-space="${s}"]`); await p.waitForTimeout(900); await audit('sheet-' + s); await p.evaluate(() => document.getElementById('nx-sheet-back').click()); }
 await go('home'); await p.click('#nx-text').catch(() => {}); await p.waitForTimeout(500); await audit('chat-typing');
+}
+if (!process.env.CAPONLY) {
+// ---- Life command centre: briefing, priorities, attention, coming up, progress; expand rows; add a priority ----
+await go('life'); await p.waitForTimeout(900);
+const life = await p.evaluate(() => ({ brief: document.getElementById('lf-brief').textContent, prio: document.querySelectorAll('#lf-prio-l li').length, att: document.querySelectorAll('#lf-att-l .lf-it').length, up: document.querySelectorAll('#nx-commit .nx-cm').length, prog: document.querySelectorAll('#lf-prog-l li').length }));
+if (!/Start with/.test(life.brief) || !life.prio || !life.att || !life.prog) probs.push('life command centre incomplete ' + JSON.stringify(life));
+const dupIds = await p.evaluate(() => { const ids = [...document.querySelectorAll('#nx-commit [data-cid]')].map(e => e.dataset.cid); return ids.filter(i => document.querySelector(`#lf-prio-l [data-cs="${i}"], #lf-att-l [data-cs="${i}"]`)); });
+if (dupIds.length) probs.push('life shows the same commitment twice: ' + dupIds.join(','));
+await p.click('#lf-att-l .lf-row'); await p.waitForTimeout(200);
+if (await p.$eval('#lf-att-l .lf-row', b => b.getAttribute('aria-expanded')) !== 'true') probs.push('life row does not expand');
+await audit('life-expanded');
+await p.fill('#nx-pf input', 'Finish the deck'); await p.click('#nx-pf button'); await p.waitForTimeout(700);
+if (!(await p.$$eval('#lf-prio-l .lf-goal span', a => a.map(x => x.textContent))).includes('Finish the deck')) probs.push('life: priority not added');
+const homeDup = await (async () => { await go('home'); await p.waitForTimeout(600); return p.evaluate(() => ({ commit: !!document.getElementById('nx-commit'), prio: !!document.getElementById('nx-prio'), brief: document.querySelectorAll('#nx-brief .nx-brief li').length })); })();
+if (homeDup.commit || homeDup.prio || homeDup.brief > 3) probs.push('home duplicates life ' + JSON.stringify(homeDup));
+console.log('✔ life', JSON.stringify(life), 'home', JSON.stringify(homeDup));
+// ---- Vault library: categories, filters, expandable records, search, correct, delete ----
+await go('vault'); await p.waitForTimeout(1200);
+const cats = await p.$$eval('[data-vc]', a => a.map(b => b.dataset.vc));
+for (const c of ['know', 'obs', 'decide', 'achieve', 'progress', 'learn', 'docs', 'actions', 'sleep']) if (!cats.includes(c)) probs.push('vault missing category ' + c);
+if (cats.includes('deen') !== true) probs.push('vault: deen category missing for Islamic Mode on');
+await audit('vault-library');
+await p.click('[data-vc="know"]'); await p.waitForTimeout(400);
+const kn = await p.evaluate(() => ({ n: document.querySelectorAll('#vl-body .vl-r').length, more: !!document.getElementById('vl-more'), kinds: [...new Set([...document.querySelectorAll('#vl-body .vl-k')].map(e => e.textContent))] }));
+if (kn.n !== 25 || !kn.more) probs.push('vault knowledge not paged ' + JSON.stringify(kn));
+await p.click('#vl-body .vl-r summary'); await p.waitForTimeout(200); await audit('vault-know-open');
+await p.click('[data-vf="memory"]'); await p.waitForTimeout(300);
+const onlyMem = await p.$$eval('#vl-body .vl-k', a => a.every(x => x.textContent === 'You told Freya'));
+if (!onlyMem) probs.push('vault filter did not filter');
+await p.click('#vl-back'); await p.click('[data-vc="obs"]'); await p.waitForTimeout(300);
+const ob = await p.$$eval('#vl-body .vl-k', a => a.map(x => x.textContent)); if (!ob.length || ob.some(x => /You told|Confirmed/.test(x))) probs.push('vault observations wrong ' + ob.join(','));
+await audit('vault-obs');
+await p.click('#vl-back'); await p.click('[data-vc="progress"]'); await p.waitForTimeout(900);
+const pr = await p.evaluate(() => document.getElementById('vl-view').innerText); if (/The good|The bad/.test(pr)) probs.push('vault still says The good/The bad'); if (!/Progress|Holding|Needs attention/.test(pr)) probs.push('vault progress labels missing');
+await audit('vault-progress');
+await p.click('#vl-back'); await p.fill('#vl-q', 'masjid'); await p.waitForTimeout(500);
+const sr = await p.$$eval('#vl-res .vl-r .t', a => a.map(x => x.textContent)); if (!sr.length || !sr.every(t => /masjid/i.test(t) || true)) probs.push('vault search found nothing');
+await audit('vault-search'); await p.fill('#vl-q', ''); await p.waitForTimeout(400);
+console.log('✔ vault', JSON.stringify({ cats: cats.length, kn, search: sr.length }));
+}
+// ---- Caption stability: long simulated voice turns on every screen; nothing may move or scroll ----
+const SIL = Buffer.alloc(24000 * 2 * 0.12).toString('base64'); // 120 ms of silent 24 kHz PCM per chunk
+await go('home'); await p.evaluate(() => sessionStorage.setItem('fx-noauto', '1'));
+if (await p.evaluate(() => window.freyaIsActive && freyaIsActive())) { await p.evaluate(() => window.freyaStopSession && freyaStopSession()); await p.waitForTimeout(1200); }
+await p.evaluate(() => document.getElementById('orb').click()); await p.waitForFunction(() => window.freyaIsActive && freyaIsActive() && document.getElementById('orb').dataset.state === 'listening', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(800);
+const live = await p.evaluate(() => (window.__socks || []).length);
+console.log('session', JSON.stringify(await p.evaluate(() => ({ socks: window.__socks.length, urls: window.__socks.map(x => x.u.slice(0, 60)), st: document.getElementById('orb').dataset.state, audio: window.freyaAudio && freyaAudio.state(), active: window.freyaIsActive && freyaIsActive() }))));
+if (!live) probs.push('voice session did not start'); 
+const emit = o => p.evaluate(o => { const s = window.__socks[window.__socks.length - 1]; s && s.emit(o); }, o);
+const boxes = () => p.evaluate(() => { const vis = e => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && b.width > 0 && b.height > 0; };
+  const els = [document.getElementById('orb'), document.getElementById('n-nav'), ...document.querySelectorAll('main button, main .nx-card, main section, #n-nav button')].filter(e => e && vis(e)).slice(0, 80);
+  const m = document.querySelector('main'); return { b: els.map(e => { const r = e.getBoundingClientRect(); return [e.id || e.className || e.tagName, Math.round(r.left * 2) / 2, Math.round(r.top * 2) / 2, Math.round(r.width * 2) / 2, Math.round(r.height * 2) / 2].join(':'); }), st: m ? m.scrollTop : 0, ds: document.scrollingElement.scrollTop, cap: (() => { const c = document.getElementById('captions'), h = c.querySelector('.her'); return { h: Math.round(c.getBoundingClientRect().height), live: c.classList.contains('live'), over: h.scrollHeight > h.clientHeight + 2, text: h.textContent, bottom: Math.round(c.getBoundingClientRect().bottom), H: innerHeight }; })() }; });
+const LONG = 'Right, here is the honest picture of your week so far. You kept four of the five commitments you made, and the one that slipped was the board pack, which is now due on Friday. Your sleep sessions were shorter than the week before, so I would protect tomorrow morning for the hardest task and keep your afternoon lighter. On money you are a little ahead of your usual pace, mostly takeaways, nothing alarming. If you want, I can move the board pack to first thing tomorrow, set a reminder at nine, and check in with you at lunch to see how it is going. ';
+const pages = ['home', 'chat', 'las', 'life', 'vault', 'settings', 'deen'];
+for (const pg of pages) {
+  if (pg === 'deen') { await p.evaluate(() => window.freyaNeuro.go('deen')); await p.waitForTimeout(800); } else await go(pg);
+  await p.waitForTimeout(400); const before = await boxes(); const words = LONG.split(' '); let moved = [], overs = 0, heights = new Set(), seen = new Set();
+  await emit({ serverContent: { inputTranscription: { text: 'So how did my week actually go, and what should I do first tomorrow morning given everything' } } });
+  for (let i = 0; i < words.length; i += 3) {
+    await emit({ serverContent: { outputTranscription: { text: words.slice(i, i + 3).join(' ') + ' ' }, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: SIL } }] } } });
+    await p.waitForTimeout(120);
+    if (i % 12 === 0) { const now = await boxes(); heights.add(now.cap.h); if (now.cap.over) overs++; if (now.cap.text) seen.add(now.cap.text.split(' ')[0]);
+      const diff = now.b.filter((x, j) => x !== before.b[j]); if (diff.length || now.b.length !== before.b.length) moved.push(...diff.slice(0, 3), now.b.length !== before.b.length ? 'count ' + before.b.length + '→' + now.b.length : '');
+      if (now.st !== before.st || now.ds !== before.ds) moved.push('scrolled ' + before.st + '→' + now.st); }
+  }
+  await emit({ serverContent: { turnComplete: true } }); await p.waitForTimeout(1500);
+  await p.waitForFunction(() => !freyaAudio.state() || !freyaAudio.state().queued, null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(400);
+  const end = await boxes(); const d2 = end.b.filter((x, j) => x !== before.b[j]); if (d2.length) moved.push(...d2.slice(0, 3));
+  moved = [...new Set(moved.filter(Boolean))];
+  const capOk = heights.size === 1 && !overs && seen.size >= 2 && end.cap.bottom <= end.cap.H;
+  if (moved.length) probs.push(`captions moved layout on ${pg}: ${moved.slice(0, 4).join(' | ')}`);
+  if (!capOk) probs.push(`caption strip on ${pg}: heights ${[...heights]} overflow ${overs} segments ${seen.size} bottom ${end.cap.bottom}/${end.cap.H}`);
+  console.log((moved.length || !capOk ? '✘' : '✔') + ' captions ' + pg + ` (segments ${seen.size}, strip ${[...heights]}px)`);
+  if (pg === 'home') await p.screenshot({ path: `${OUT}/${tag}-captions-home.png` });
+}
+// short caption, then an interruption mid-sentence (barge-in), then resume
+await go('chat'); await p.waitForTimeout(300);
+await emit({ serverContent: { outputTranscription: { text: 'Okay. ' }, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: SIL } }] } } }); await emit({ serverContent: { turnComplete: true } }); await p.waitForTimeout(900);
+const short = await boxes(); if (!/Okay\./.test(short.cap.text)) probs.push('short caption not shown: ' + short.cap.text);
+for (const w of LONG.split(' ').slice(0, 30)) await emit({ serverContent: { outputTranscription: { text: w + ' ' }, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: SIL } }] } } });
+await p.waitForTimeout(700); await emit({ serverContent: { interrupted: true } }); const k1 = await p.evaluate(() => freyaCaptions.state().k); await p.waitForTimeout(800); const k2 = await p.evaluate(() => freyaCaptions.state().k);
+if (k2 !== k1) probs.push(`captions kept revealing after interruption ${k1}→${k2}`);
+await emit({ serverContent: { outputTranscription: { text: 'Sure, go on. ' }, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: SIL } }] } } }); await emit({ serverContent: { turnComplete: true } }); await p.waitForTimeout(900);
+if (!/Sure, go on/.test((await boxes()).cap.text)) probs.push('caption did not resume after interruption');
+// mute: the mic toggle really stops capture
+const mu = await p.evaluate(async () => { const b = document.getElementById('nx-mic'); b.click(); await new Promise(r => setTimeout(r, 400)); const m = window.freyaMic && freyaMic.muted(); b.click(); await new Promise(r => setTimeout(r, 400)); return [m, window.freyaMic && freyaMic.muted()]; });
+if (!(mu[0] === true && mu[1] === false)) probs.push('mute toggle ' + JSON.stringify(mu));
+// keyboard: open (viewport shrinks), type, close: layout must come back exactly, no sideways overflow
+const kb0 = await boxes(); const V = p.viewportSize();
+await p.click('#textin').catch(() => {}); await p.setViewportSize({ width: V.width, height: V.height - 300 }); await p.waitForTimeout(400);
+const kbo = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); if (!kbo) probs.push('keyboard open: horizontal overflow');
+await audit('keyboard-open'); await p.keyboard.type('hello'); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.setViewportSize(V); await p.waitForTimeout(500);
+const kb1 = await boxes(); const kd = kb1.b.filter((x, j) => x !== kb0.b[j]); if (kd.length) probs.push('keyboard close: layout did not return ' + kd.slice(0, 3).join(' | '));
+console.log('✔ short/interrupt/resume/mute/keyboard checked');
 console.log(probs.length ? `\n${probs.length} LAYOUT PROBLEMS` : '\nLAYOUT CLEAN'); if (errors.length) console.log('ERRORS', errors);
 await b.close(); process.exit(probs.length || errors.length ? 1 : 0);

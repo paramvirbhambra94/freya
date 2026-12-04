@@ -124,15 +124,58 @@ if (APP) document.body.classList.add('app');
 if (APP && new URLSearchParams(location.search).has('mini')) document.body.classList.add('mini');
 let micLevel = 0, outLevel = 0, retries = 0, finishing = null, onboardingState = { configured: false, status: null, plan: null };
 
-// ---------- captions & toast ----------
+// ---------- live captions: ONE shared, fixed-height subtitle strip used on every screen ----------
+// Her words appear progressively, paced to the audio actually playing (Web Audio clock), in two-line segments that
+// replace each other instead of growing. The strip has a fixed size and floats above the nav, so speech never moves
+// the orb, cards, buttons or the page, and never scrolls anything. Full transcripts still go to History (pushTurn).
 let herTimer, himTimer, toastTimer, newHerTurn = true, newHimTurn = true;
-function caption(el, text, append, fadeMs) {
-  el.textContent = append ? (el.textContent + text) : text;
-  el.classList.add('on');
-  const t = setTimeout(() => el.classList.remove('on'), fadeMs);
-  if (el === herEl) { clearTimeout(herTimer); herTimer = t; } else { clearTimeout(himTimer); himTimer = t; }
-}
-function clearCaptions() { herEl.classList.remove('on'); himEl.classList.remove('on'); }
+const capBox = document.getElementById('captions');
+if (capBox && !document.body.classList.contains('mini')) document.body.appendChild(capBox); // out of the page flow
+const CAP = (() => {
+  const S = { text: '', words: [], k: 0, seg: 0, a0: null, aT: 0, t0: 0, done: false, cut: false, iv: 0 };
+  const live = () => { if (capBox) capBox.classList.toggle('live', herEl.classList.contains('on') || himEl.classList.contains('on')); };
+  const fits = (el, t) => { el.textContent = t; return el.scrollHeight <= el.clientHeight + 2; };
+  function elapsed() { // seconds of her speech that have actually played
+    if (S.a0 != null && outCtx) return Math.max(0, outCtx.currentTime - S.a0);
+    return Math.max(0, (performance.now() - S.t0) / 1000 - 0.25); // no audio (muted / silent): wall clock
+  }
+  function step() {
+    const complete = S.done || S.cut, all = S.text.split(/\s+/).filter(Boolean);
+    const ready = complete || /\s$/.test(S.text) ? all.length : Math.max(0, all.length - 1); // never show half a word
+    const rate = S.aT > 0.8 ? Math.min(28, Math.max(8, S.text.length / S.aT)) : 15; // chars per second of audio
+    let want = S.cut ? S.k : Math.floor(elapsed() * rate), n = 0, k = 0;
+    for (; k < ready; k++) { n += all[k].length + 1; if (n > want + 2) break; }
+    if (S.done && S.a0 != null && outCtx && outCtx.currentTime >= S.a0 + S.aT - 0.05) k = ready; // audio finished: show the end
+    if (S.done && S.a0 == null && elapsed() * rate >= S.text.length) k = ready;
+    if (k > S.k) {
+      for (let i = S.k; i < k; i++) { // add word by word; when two lines are full, the next segment replaces this one
+        if (!fits(herEl, all.slice(S.seg, i + 1).join(' ')) && i > S.seg) { S.seg = i; fits(herEl, all[i]); }
+      }
+      S.k = k; herEl.classList.add('on'); live();
+    }
+    if (S.k >= ready && (complete)) { clearInterval(S.iv); S.iv = 0; clearTimeout(herTimer); herTimer = setTimeout(() => { herEl.classList.remove('on'); live(); }, S.cut ? 1500 : 2600); }
+  }
+  const run = () => { if (!S.iv) S.iv = setInterval(step, 80); };
+  return {
+    her(text, fresh) {
+      if (fresh) { Object.assign(S, { text: '', k: 0, seg: 0, a0: null, aT: 0, t0: performance.now(), done: false, cut: false }); herEl.textContent = ''; }
+      S.text += text; clearTimeout(herTimer); run();
+    },
+    audio(start, dur) { if (S.a0 == null) S.a0 = start; S.aT += dur; },
+    done() { S.done = true; run(); },
+    cut() { S.cut = true; run(); },
+    him(text, append, fadeMs) { // what he said: one line, newest words kept in view
+      const t = (append ? (himEl.dataset.full || '') + text : text).replace(/\s+/g, ' ').trimStart(); himEl.dataset.full = t;
+      let w = t.split(' '), i = 0; while (i < w.length - 1 && !fits(himEl, (i ? '… ' : '') + w.slice(i).join(' '))) i++;
+      himEl.classList.add('on'); live(); clearTimeout(himTimer); himTimer = setTimeout(() => { himEl.classList.remove('on'); live(); }, fadeMs || 7000);
+    },
+    clear() { clearInterval(S.iv); S.iv = 0; Object.assign(S, { text: '', k: 0, seg: 0, a0: null, aT: 0, done: false, cut: false }); herEl.classList.remove('on'); himEl.classList.remove('on'); live(); },
+    state: () => ({ shown: herEl.textContent, k: S.k, words: S.text.split(/\s+/).filter(Boolean).length, done: S.done })
+  };
+})();
+window.freyaCaptions = CAP;
+function caption(el, text, append, fadeMs) { if (el === herEl) CAP.her(text, !append); else CAP.him(text, append, fadeMs); }
+function clearCaptions() { CAP.clear(); }
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
@@ -204,12 +247,13 @@ function b64FromBuf(buf) {
 const salahOn = () => !!(window.freyaSalah && freyaSalah.on());
 function playPcm(b64) {
   if (salahOn()) return; // salah mode: completely silent, whatever arrives
+  if (!outCtx) return; // session already closed: drop late audio
   const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
   for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v & 0x8000) v -= 0x10000; f[i] = v / 32768; }
   const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
   const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(analyser);
   const t = Math.max(nextTime, outCtx.currentTime + 0.05);
-  src.start(t); nextTime = t + buf.duration;
+  src.start(t); nextTime = t + buf.duration; CAP.audio(t, buf.duration);
   sources.add(src);
   src.onended = () => { sources.delete(src); if (!sources.size) lastPlayEnd = performance.now(); if (!sources.size && active) { setState('listening'); setStatus(mode === 'onboarding' ? 'Setting you up · listening…' : 'Listening…'); checkFinish(); } };
   setBusy(false); setState('speaking'); setStatus('Speaking…');
@@ -546,7 +590,7 @@ async function connect(isReconnect) {
     }
     const sc = m.serverContent;
     if (sc) {
-      if (sc.interrupted) { stopPlayback(); newHerTurn = true; flushHer(); }
+      if (sc.interrupted) { stopPlayback(); CAP.cut(); newHerTurn = true; flushHer(); }
       if (sc.inputTranscription && sc.inputTranscription.text) {
         caption(himEl, sc.inputTranscription.text, !newHimTurn, 7000); newHimTurn = false; newHerTurn = true; himBuf += sc.inputTranscription.text;
         if (!sources.size) setBusy(true);
@@ -554,7 +598,7 @@ async function connect(isReconnect) {
       if (salahOn()) { if (sc.turnComplete) { turnDone = true; setBusy(false); } herBuf = ''; himBuf = ''; if (m.goAway && active) refresh(); return; } // silent: no captions, nothing saved
       if (sc.outputTranscription && sc.outputTranscription.text) { if (newHerTurn) flushHim(); caption(herEl, sc.outputTranscription.text, !newHerTurn, 9000); newHerTurn = false; newHimTurn = true; herBuf += sc.outputTranscription.text; }
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) { turnDone = false; playPcm(p.inlineData.data); }
-      if (sc.turnComplete) { turnDone = true; newHerTurn = true; setBusy(false); flushHim(); flushHer(); checkFinish(); if (futuresHandoff != null) setTimeout(() => { if (!sources.size) doFuturesHandoff(); else setTimeout(doFuturesHandoff, 1500); }, 300); }
+      if (sc.turnComplete) { turnDone = true; newHerTurn = true; setBusy(false); CAP.done(); flushHim(); flushHer(); checkFinish(); if (futuresHandoff != null) setTimeout(() => { if (!sources.size) doFuturesHandoff(); else setTimeout(doFuturesHandoff, 1500); }, 300); }
     }
     if (m.goAway && active) refresh();
   };

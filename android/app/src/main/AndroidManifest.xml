@@ -44,6 +44,7 @@
     <activity android:name=".MainActivity"
         android:exported="true"
         android:launchMode="singleTask"
+        android:screenOrientation="portrait"
         android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|smallestScreenSize"
         android:windowSoftInputMode="adjustResize">
       <intent-filter>
@@ -52,9 +53,10 @@
       </intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
     </activity>
-    <activity android:name=".SettingsActivity" android:exported="false" android:label="Neuro settings"/>
+    <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="portrait" android:label="Neuro settings"/>
     <activity android:name=".AlarmActivity"
         android:exported="false"
+        android:screenOrientation="portrait"
         android:directBootAware="true"
         android:launchMode="singleInstance"
         android:excludeFromRecents="true"
