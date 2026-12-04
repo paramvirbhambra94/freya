@@ -42,7 +42,7 @@ async function upload(b) {
 async function quietWindows() {
   if (!require('./_db').isOwner()) return null; // phone awareness is the owner's Android app only
   const profile = await getProfile();
-  const s = await getSchedule(profile);
+  const s = await getSchedule(profile).catch(() => null); if (!s) return null; // no location or masjid set: no prayer windows to report
   const out = [];
   const base = Date.parse(s.now.date + 'T00:00:00Z'); // UK midnight in UTC terms, corrected below
   const offset = (() => { const d = new Date(); const uk = london(d); return (uk.min - (d.getUTCHours() * 60 + d.getUTCMinutes()) + 1440 * 2) % 1440; })(); // 0 or 60
