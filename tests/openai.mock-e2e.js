@@ -56,8 +56,9 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
     s.push({ type: 'response.output_audio_transcript.delta', delta: 'Of course, I will track that.' }); });
   await p.waitForTimeout(300);
   const st2 = await p.$eval('#orb', e => e.dataset.state); ok(st2 === 'speaking', 'orb speaking while her audio plays', st2);
-  const cap = await p.evaluate(() => (document.querySelector('#captions .her') || {}).textContent || '');
-  ok(/track that/.test(cap), 'her caption shows', cap);
+  // captions are paced to the audio clock: at 0.3 s of 1.2 s only the start is shown, never ahead of her voice
+  let capEarly = ''; for (let i = 0; i < 8 && !capEarly; i++) { capEarly = await p.evaluate(() => (document.querySelector('#captions .her') || {}).textContent || ''); if (!capEarly) await p.waitForTimeout(60); }
+  ok(capEarly.length > 0 && !/track that/.test(capEarly), 'her caption starts with the audio and does not run ahead', JSON.stringify(capEarly));
   // barge-in mid-reply
   await p.evaluate(() => window.__oa.sock.push({ type: 'input_audio_buffer.speech_started' }));
   await p.waitForTimeout(200);
@@ -75,6 +76,13 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
   ok(after.some(m => m.type === 'response.create'), 'asks her to continue after the tool result');
   await p.evaluate(() => { const s = window.__oa.sock; s.push({ type: 'response.created' }); s.push({ type: 'response.output_item.added', item: { id: 'item_2', type: 'message' } }); s.push({ type: 'response.output_audio.delta', delta: btoa(String.fromCharCode(...new Uint8Array(9600))) }); });
   await p.waitForTimeout(300);
+  // a complete reply: the whole caption is revealed by the time her audio has played
+  await p.evaluate(() => { const s = window.__oa.sock; s.push({ type: 'response.created' }); s.push({ type: 'response.output_item.added', item: { id: 'item_3', type: 'message' } });
+    const n = 24000 * 0.2, a = new Int16Array(n); const u = new Uint8Array(a.buffer); let bin = ''; for (const x of u) bin += String.fromCharCode(x); const b64 = btoa(bin);
+    for (let k = 0; k < 4; k++) s.push({ type: 'response.output_audio.delta', delta: b64 });
+    s.push({ type: 'response.output_audio_transcript.delta', delta: 'Of course, I will track that.' }); });
+  let cap = ''; for (let i = 0; i < 20 && !/track that/.test(cap); i++) { await p.waitForTimeout(150); cap = await p.evaluate(() => (document.querySelector('#captions .her') || {}).textContent || ''); }
+  ok(/track that\./.test(cap), 'her caption shows in full once the audio has played', cap);
   // latency telemetry: speech_stopped -> first audio delta was measured on the device
   const vs = await p.evaluate(() => window.freyaVoiceStats());
   ok(vs.some(x => x.kind === 'turn' && x.ms >= 0) && vs.some(x => x.kind === 'after_tool'), 'voice latency measured (turn + after tool)', JSON.stringify(vs));

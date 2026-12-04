@@ -22,9 +22,12 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
     const audit = async name => { const before = probs.length; await AUDIT(p, tag + '-' + name, probs, OUT); if (probs.length === before) pass++; };
     // Home: Your day + Commitments (+ quick start for the tester)
     await audit('home');
-    const cm = await p.$$eval('#nx-commit .nx-cm', a => a.length);
-    if (who === 'owner' && cm < 1) probs.push(tag + ': no commitments on Home');
     if (who === 'tester' && !(await p.$('#nx-start:not([hidden])'))) probs.push(tag + ': quick start card missing for new tester');
+    // commitments now live in the Life command centre (Coming up), not duplicated on Home
+    if (await p.$('#nx-home #nx-commit, main [data-page=home] #nx-commit')) probs.push(tag + ': commitments duplicated on Home');
+    await p.evaluate(() => window.freyaNeuro.go('life')); await p.waitForTimeout(1800); await audit('life');
+    const cm = await p.$$eval('#nx-commit .nx-cm, main .lf-row', a => a.length);
+    if (who === 'owner' && cm < 1) probs.push(tag + ': no commitments in Life');
     // add one by typing
     await p.fill('#nx-commit .nx-cmf input', `I'll send the invoice ${who} ${RUN} ${W}x${H} on Thursday`); await p.click('#nx-commit .nx-cmf button'); await p.waitForTimeout(1200);
     const added = await p.$$eval('#nx-commit .nx-cm .t span', a => a.map(x => x.textContent));
@@ -34,7 +37,10 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
     if (!(await p.$('#nx-sheet:not([hidden]) #nx-whyf'))) probs.push(tag + ': Why sheet did not open'); await audit('why');
     await p.fill('#nx-whyf input', 'Due Friday not Thursday'); await p.click('#nx-whyf button'); await p.waitForTimeout(900);
     // commitment sheet + reply
-    await p.click('#nx-commit .more'); await p.waitForTimeout(500); await audit('commit-sheet');
+    await p.evaluate(() => { const s = document.getElementById('nx-sheet'); if (!s.hidden) document.getElementById('nx-sheet-back').click(); }); await p.waitForTimeout(300);
+    // the new one may be ranked into Today's priorities (then excluded from Coming up): open it from the full list
+    if (await p.$('#nx-commit .more')) await p.click('#nx-commit .more'); else { await p.click('#nx-commit [data-cmall]'); await p.waitForTimeout(600); await p.getByText('All commitments and actions').click().catch(() => {}); await p.waitForTimeout(400); await p.locator('.nx-cm .more').locator('visible=true').first().click(); }
+    await p.waitForTimeout(500); await audit('commit-sheet');
     await p.fill('#nx-cmr input', 'Done, sent it'); await p.click('#nx-cmr button'); await p.waitForTimeout(600);
     const replyTxt = await p.textContent('#nx-cmr-out'); if (!/Marked as kept|Noted|Moved/.test(replyTxt || '')) probs.push(tag + ': reply box gave no answer: ' + replyTxt);
     await p.waitForTimeout(1500);
@@ -43,6 +49,7 @@ const RUN = Array.from({ length: 5 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor
     await p.evaluate(() => document.getElementById('nx-sheet-back').click()); await p.waitForTimeout(300);
     // Vault: Your week with Freya
     await p.evaluate(() => document.querySelector('#n-nav [data-page=vault]').click()); await p.waitForTimeout(1800); await audit('vault');
+    await p.click('[data-vc=progress]').catch(() => probs.push(tag + ': no Progress category in Vault')); await p.waitForTimeout(900); await audit('vault-progress');
     const head = await p.textContent('#nx-review .nx-rvhead').catch(() => ''); if (!head) probs.push(tag + ': weekly review missing');
     await p.click('#nx-review .nx-whyb').catch(() => probs.push(tag + ': no Why on the review')); await p.waitForTimeout(500); await audit('review-why');
     // Sleep Focus: Settings button -> privacy notice -> full-screen night mode -> Stop -> tiredness -> summary (fake mic)

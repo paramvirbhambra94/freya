@@ -505,7 +505,7 @@
       const d = await api('neuro=commitments'); cmCache = d;
       const pool = opts.exclude ? d.open.filter(c => !opts.exclude.includes(c.id)) : d.open, open = opts.all ? d.open : pool.slice(0, 5);
       const t = $('nx-cmtag'); if (t && !opts.all) t.textContent = d.counts.overdue ? d.counts.overdue + ' overdue' : d.counts.open ? d.counts.open + ' open' : 'Freya keeps track';
-      el.innerHTML = (open.length ? open.map(cmRow).join('') : `<p class="nx-empty">Nothing tracked yet. Say or type what you'll do ("I'll send that email on Thursday") and Freya keeps track, nudges you before it's due and checks after.</p>`) +
+      el.innerHTML = (open.length ? open.map(cmRow).join('') : d.open.length ? '<p class="nx-small">Everything open is listed above.</p>' : `<p class="nx-empty">Nothing tracked yet. Say or type what you'll do ("I'll send that email on Thursday") and Freya keeps track, nudges you before it's due and checks after.</p>`) +
         (opts.all && d.closed.length ? `<p class="nx-k">Recently</p>${d.closed.slice(0, 10).map(cmRow).join('')}` : '') +
         `<form class="nx-inline nx-cmf"><input maxlength="300" placeholder="I'll… e.g. call mum tomorrow" aria-label="Add a commitment" required><button>Track</button></form>` +
         (!opts.all && d.open.length > 5 ? `<button class="link" data-cmall>All ${d.open.length} commitments</button>` : (!opts.all && d.open.length ? '<button class="link" data-cmall>All commitments</button>' : ''));

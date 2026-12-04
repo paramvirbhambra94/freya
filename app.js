@@ -141,7 +141,7 @@ const CAP = (() => {
   }
   function step() {
     const complete = S.done || S.cut, all = S.text.split(/\s+/).filter(Boolean);
-    const ready = complete || /\s$/.test(S.text) ? all.length : Math.max(0, all.length - 1); // never show half a word
+    const ready = complete || /[\s.!?,;:…"')]$/.test(S.text) ? all.length : Math.max(0, all.length - 1); // never show half a word
     const rate = S.aT > 0.8 ? Math.min(28, Math.max(8, S.text.length / S.aT)) : 15; // chars per second of audio
     let want = S.cut ? S.k : Math.floor(elapsed() * rate), n = 0, k = 0;
     for (; k < ready; k++) { n += all[k].length + 1; if (n > want + 2) break; }

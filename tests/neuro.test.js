@@ -149,8 +149,11 @@ test('trajectory: compares last 7 days with the 7 before from real logs; honest 
   for (let k = 0; k > -7; k--) T.phone_days.push({ day: day(k), screen_min: 300, late_min: 60, steps: 4000 });
   for (let k = -7; k > -14; k--) T.phone_days.push({ day: day(k), screen_min: 200, late_min: 20, steps: 8000 });
   const t = await N.trajectory();
-  assert.ok(t.good.some(x => x.label === 'Habits kept'));
-  assert.ok(t.good.some(x => x.label === 'Salah logged'));
+  // the week before has only 2 recorded gym days: incomplete, so it is left out rather than shown as a fall
+  assert.ok(!t.good.concat(t.bad).some(x => x.label === 'Habits kept') && t.stale.some(x => x.label === 'Habits kept' && /incomplete/.test(x.reason)));
+  assert.ok(t.good.some(x => x.label === 'Salah recorded with evidence'));
+  assert.ok(!t.bad.some(x => /Salah/.test(x.label)), 'fewer salah records is never a failure');
+  assert.ok(t.period.now_to < today, 'today (partial) is not compared');
   assert.ok(t.bad.some(x => x.label === 'Screen time') && t.bad.some(x => x.label === 'Daily steps'));
   assert.equal(t.verdict, 'Room to grow');
 });

@@ -154,7 +154,7 @@ const visible = (page, sel) => page.$eval(sel, e => !!(e.offsetWidth || e.offset
   await T('futures_build', { question: 'Should I start a side business?', answers: [{ q: 'Hours?', a: '10 hours' }, { q: 'Saved?', a: '£2,000' }, { q: 'Rate?', a: '£30 an hour' }] });
   await tp.waitForSelector('#fx-track', { timeout: 20000 }).catch(() => {});
   const nsl = await tp.$$eval('#fx-track > .fx-slide', s => s.length).catch(() => 0);
-  ok(nsl === 9, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes, compare, evidence, what-if, verdict)', nsl);
+  ok(nsl === 13, 'futures: deck built from the real endpoint (scan, narrowing, 3 routes + why, compare, evidence x2, what-if, verdict)', nsl);
   ok(!(await tp.$('#fx-track input')), 'futures: no sliders or radios in the deck');
   ok(await tp.$$eval('.fx-claim.assumption', c => c.some(x => /TEST unsourced fact/.test(x.textContent) && /Not backed/.test(x.textContent))), 'futures: an uncited "fact" is shown as an assumption');
   const lv = JSON.parse(await T('futures_lever', { lever: 'hours_per_week', value: 30 }));

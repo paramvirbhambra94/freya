@@ -1662,3 +1662,7 @@ body:not(.mini) #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsi
 .vl-r summary .vl-k{grid-area:k;justify-self:start}.vl-r summary small{grid-area:w}
 .vl-r summary .t{grid-area:t;display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal!important;overflow:hidden}
 .vl-r[open] summary .t{display:block!important;-webkit-line-clamp:unset}
+
+.lf-sec[hidden]{display:none}
+.lf-sec input:not([type=checkbox]){width:100%;min-height:44px;box-sizing:border-box;background:var(--card2);border:1px solid var(--line);border-radius:12px;color:var(--ice);padding:10px 12px;font:inherit;font-size:16px}
+.lf-sec input:focus{outline:2px solid #37d6cf66}

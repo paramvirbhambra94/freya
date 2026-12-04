@@ -9,9 +9,9 @@ globalThis.__AR = JSON.parse(fs.readFileSync(new URL('./fixtures/areas.json', im
 globalThis.__FX = JSON.parse(fs.readFileSync(new URL('./fixtures/futures.json', import.meta.url), 'utf8'));
 const BASE = process.env.BASE || 'http://localhost:8099/';
 const WK = process.env.BR === 'webkit';
-const b = WK ? await webkit.launch() : await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const b = WK ? await createRequire(import.meta.url)('playwright').webkit.launch() : await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [], posts = [], tokens = [], gets = [];
-const ctx = await b.newContext({ viewport: { width: +(process.env.W||412), height: +(process.env.H||891) }, isMobile: !process.env.DESK, hasTouch: !process.env.DESK, deviceScaleFactor: 1, permissions: WK ? ['geolocation'] : ['microphone', 'camera', 'geolocation'], geolocation: { latitude: 21.4225, longitude: 39.8262 }, timezoneId: 'Asia/Riyadh' });
+const ctx = await b.newContext({ ...(WK ? { serviceWorkers: 'block' } : {}), viewport: { width: +(process.env.W||412), height: +(process.env.H||891) }, isMobile: !process.env.DESK, hasTouch: !process.env.DESK, deviceScaleFactor: 1, permissions: WK ? ['geolocation'] : ['microphone', 'camera', 'geolocation'], geolocation: { latitude: 21.4225, longitude: 39.8262 }, timezoneId: 'Asia/Riyadh' });
 await ctx.addInitScript(() => {
   sessionStorage.setItem('fsplash', '1'); window.__sent = []; window.__socks = [];
   class FakeWS { constructor(u) { this.u = u; this.readyState = 0; window.__socks.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 30); }
@@ -172,7 +172,8 @@ for (const pg of ['home', 'chat', 'futures', 'las', 'life', 'vault', 'settings']
 await p.evaluate(() => window.freyaNeuro.go('deen')); await p.waitForTimeout(900); await audit('deen-home');
 for (const v of ['quran', 'duas', 'dhikr', 'learn', 'journey', 'support']) { await p.evaluate(v => window.freyaDeen.open(v), v); await p.waitForTimeout(600); await audit('deen-' + v); }
 await p.evaluate(() => window.freyaDeen.open('surah', { n: 112 })); await p.waitForTimeout(700); await audit('deen-surah');
-await p.evaluate(() => window.freyaDeen.open('dhikr')); await p.waitForTimeout(500); await p.click('[data-x="0"]'); await p.waitForTimeout(300); for (let i = 0; i < 5; i++) await p.click('#dn-tap'); await audit('deen-counter');
+await p.evaluate(() => window.freyaDeen.open('dhikr')); await p.waitForTimeout(500);
+await p.click('[data-x="0"]'); await p.waitForTimeout(300); for (let i = 0; i < 5; i++) await p.click('#dn-tap'); await audit('deen-counter');
 // ---- LAS: course, hub, sources, lesson + quiz ----
 await go('las'); await p.waitForTimeout(600);
 await p.click('[data-pg="44444444-4444-4444-4444-444444444444"]'); await p.waitForTimeout(800); await audit('las-course');

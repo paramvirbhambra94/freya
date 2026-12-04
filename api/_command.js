@@ -26,6 +26,6 @@ function rank({ acc = [], reviews = [], futures = [], brief = [], goals = [], tr
   const top = priorities[0] || attention[0] || null, nOpen = openGoals.length + priorities.length;
   const brief_line = top ? `${nOpen ? nOpen + ' priorit' + (nOpen > 1 ? 'ies' : 'y') + ' today. ' : ''}Start with “${top.title.slice(0, 80)}”.${attention.length ? ` ${attention.length} more need${attention.length > 1 ? '' : 's'} a look.` : ''}`
     : openGoals.length ? `${openGoals.length} priorit${openGoals.length > 1 ? 'ies' : 'y'} today. Start with “${openGoals[0].title.slice(0, 80)}”.` : 'Nothing urgent today. A good day to get ahead.';
-  return { brief: brief_line, priorities, attention, upcoming, progress: progress.slice(0, 4), shown: [...used].filter(i => i.kind === 'commit').map(i => i.id) };
+  return { brief: brief_line, priorities, attention, upcoming, progress: progress.slice(0, 4), shown: priorities.concat(attention).filter(i => i.kind === 'commit').map(i => i.id) }; // Coming up lists everything else
 }
 module.exports = { rank };

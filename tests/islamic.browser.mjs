@@ -30,6 +30,8 @@ for (const [k, id] of Object.entries(U)) {
     const dp = await p.evaluate(() => { window.freyaNeuro.go('deen'); return new Promise(r => setTimeout(() => r({ page: window.freyaNeuro.page(), dn: !!document.getElementById('dn') }), 600)); });
     ok(dp.page !== 'deen' && !dp.dn, 'OFF: the Deen screen cannot be opened', JSON.stringify(dp));
     const st = await p.evaluate(() => fetch('/api/state?neuro=deen').then(r => r.status)); ok(st === 403, 'OFF: Deen API refuses (403)', st);
+    const vl = await p.evaluate(() => { document.querySelector('#n-nav [data-page=vault]').click(); return new Promise(r => setTimeout(() => r({ deen: !!document.querySelector('[data-vc=deen]'), cats: document.querySelectorAll('[data-vc]').length, txt: document.getElementById('nx-root').textContent }), 1500)); });
+    ok(!vl.deen && vl.cats >= 8 && !/Deen|Salah/.test(vl.txt), 'OFF: Vault library has no Deen category or records', JSON.stringify({ deen: vl.deen, cats: vl.cats }));
   } else {
     ok(seen !== null, 'Islamic Mode ON: Salah button shown', seen);
     ok(pr.islamicMode === true, 'ON: API says on');
@@ -38,6 +40,8 @@ for (const [k, id] of Object.entries(U)) {
     ok(d.page === 'deen' && d.rows === 5, 'ON: the home Salah button opens the full Deen screen with five prayers', JSON.stringify(d));
     ok(d.jam && d.labels.every(l => !/missed/i.test(l)), "ON: start vs jama'ah shown; nothing labelled missed", d.labels.join('|'));
     ok(d.badge === '', 'ON: no score on the Salah button', d.badge);
+    const vl = await p.evaluate(() => { document.querySelector('#n-nav [data-page=vault]').click(); return new Promise(r => setTimeout(() => r(!!document.querySelector('[data-vc=deen]')), 1500)); });
+    ok(vl, 'ON: Vault library has the Deen category');
   }
   ok(!errs.length, k + ': no page errors', errs.join(' | '));
   await ctx.close();
