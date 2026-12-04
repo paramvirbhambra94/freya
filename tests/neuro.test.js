@@ -103,13 +103,14 @@ test('modes: focus/sleep/standby hold non-critical pushes; private/salah keep ex
   assert.equal((await N.setMode({ mode: 'nonsense' })).ok, false);
 });
 
-test('salah times: worldwide calculation with local time zone; rejects bad input', () => {
-  const mk = N.salahTimes({ lat: 21.4225, lng: 39.8262, tz: 'Asia/Riyadh' });
+test('salah times: worldwide calculation with local time zone; rejects bad input', async () => {
+  const mk = await N.salahTimes({ lat: 21.4225, lng: 39.8262, tz: 'Asia/Riyadh' });
   assert.equal(mk.ok, true); assert.match(mk.times.fajr, /^0[3-6]:\d\d$/); assert.match(mk.times.maghrib, /^1[6-9]:\d\d$/);
-  const ny = N.salahTimes({ lat: 40.71, lng: -74.0, tz: 'America/New_York' });
+  const ny = await N.salahTimes({ lat: 40.71, lng: -74.0, tz: 'America/New_York' });
   assert.equal(ny.ok, true); assert.match(ny.times.dhuhr, /^1[12]:\d\d$/);
-  assert.equal(N.salahTimes({ lat: 'x', lng: 1, tz: 'UTC' }).ok, false);
-  assert.equal(N.salahTimes({ lat: 1, lng: 1, tz: 'Mars/Base' }).ok, false);
+  assert.equal((await N.salahTimes({ lat: 'x', lng: 1, tz: 'UTC' })).ok, false);
+  assert.equal((await N.salahTimes({ lat: 1, lng: 1, tz: 'Mars/Base' })).ok, false);
+  assert.match(ny.method, /Islamic Society of North America/); assert.match(mk.method, /Umm al-Qura/);
 });
 
 test('learning: nothing is derived unless he opted in; derived observations are editable/deletable', async () => {

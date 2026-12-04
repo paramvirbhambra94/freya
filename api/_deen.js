@@ -66,25 +66,45 @@ async function duas() {
   return { duas: out.filter(Boolean), source: QSRC, note: 'Text fetched from the Qur\'an; translation Saheeh International.' };
 }
 
-// ---------- Dhikr: counts only where the narration gives one (null = free count). Each with a Sahih al-Bukhari reference, its narration fetched live (fawazahmed0 hadith-api) ----------
+// ---------- Dhikr: verification layer ----------
+// Every formulation corresponds to one narration in Sahih al-Bukhari (all graded sahih), with its exact number, and the
+// count it gives (null = the narration gives no number: free count). Authentic variations are kept as separate,
+// individually sourced formulations, never merged. The Arabic of each phrase was checked against the Arabic text of the
+// cited narration (tests/religious-audit.js); the narration itself is fetched live (fawazahmed0 hadith-api, Muhsin Khan).
 const HAPI = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-bukhari';
+const PH = {
+  tasbih: ['SubhanAllah', 'سُبْحَانَ اللَّهِ', 'Glory be to Allah'],
+  tahmid: ['Alhamdulillah', 'الْحَمْدُ لِلَّهِ', 'All praise is for Allah'],
+  takbir: ['Allahu Akbar', 'اللَّهُ أَكْبَرُ', 'Allah is the Greatest'],
+  wabihamdihi: ['SubhanAllahi wa bihamdihi', 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', 'Glory be to Allah and praise be to Him'],
+  azim: ['SubhanAllahil-Azim', 'سُبْحَانَ اللَّهِ الْعَظِيمِ', 'Glory be to Allah, the Magnificent'],
+  tahlil: ["La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamd, wa huwa 'ala kulli shay'in qadir", 'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ', 'None has the right to be worshipped but Allah alone, without partner; His is the dominion and His is the praise, and He has power over all things']
+};
+const st = (k, count) => ({ k, count });
 const DHIKR = [
-  { id: 'after_salah', title: 'After every prayer', steps: [['SubhanAllah', 'Glory be to Allah', 33], ['Alhamdulillah', 'Praise be to Allah', 33], ['Allahu Akbar', 'Allah is the Greatest', 33]], ref: 843, key: 'thirty three times each' },
-  { id: 'before_sleep', title: 'Before sleep', steps: [['Allahu Akbar', 'Allah is the Greatest', 33], ['SubhanAllah', 'Glory be to Allah', 33], ['Alhamdulillah', 'Praise be to Allah', 33]], ref: 6318, key: 'go to your beds' },
-  { id: 'subhanallahi_wa_bihamdihi', title: 'Daily remembrance', steps: [['SubhanAllahi wa bihamdihi', 'Glory be to Allah and praise be to Him', 100]], ref: 6405 },
-  { id: 'two_words', title: 'Light on the tongue', steps: [['SubhanAllahi wa bihamdihi, SubhanAllahil-Azim', 'Glory be to Allah and praise be to Him; glory be to Allah the Magnificent', null]], ref: 6406 },
-  { id: 'tahlil', title: 'Tahlil', steps: [["La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamd, wa huwa 'ala kulli shay'in qadir", 'None has the right to be worshipped but Allah alone, without partner; His is the dominion and His is the praise, and He is able to do all things', 100]], ref: 6403 }
+  { id: 'after_salah', title: 'After every prayer', when: 'After each obligatory prayer', steps: [st('tasbih', 33), st('tahmid', 33), st('takbir', 33)], ref: 843, key: 'thirty three',
+    note: 'The companions differed on the count; the Prophet ﷺ clarified: say them until there are thirty-three of each.',
+    variants: [{ id: 'after_salah_10', title: 'Ten of each', steps: [st('tasbih', 10), st('tahmid', 10), st('takbir', 10)], ref: 6329, key: 'ten times', note: 'Another authentic narration in Sahih al-Bukhari gives ten of each after every prayer.' }] },
+  { id: 'before_sleep', title: 'Before sleep', when: 'When going to bed', steps: [st('takbir', 34), st('tasbih', 33), st('tahmid', 33)], ref: 3705, key: 'thirty-four',
+    note: 'Taught to Ali and Fatimah (may Allah be pleased with them): Allahu Akbar 34 times, SubhanAllah 33 and Alhamdulillah 33.',
+    variants: [{ id: 'before_sleep_6318', title: 'Thirty-three of each', steps: [st('takbir', 33), st('tasbih', 33), st('tahmid', 33)], ref: 6318, key: 'go to your beds', note: 'In this narration of the same event each is said 33 times; Ibn Sirin added that the tasbih is 34.' }] },
+  { id: 'subhanallahi_wa_bihamdihi', title: 'Daily remembrance', when: 'One hundred times in a day', steps: [st('wabihamdihi', 100)], ref: 6405, note: 'Whoever says it one hundred times a day has his sins forgiven, even if they are like the foam of the sea.' },
+  { id: 'two_words', title: 'Light on the tongue', when: 'Any time; no number is given', steps: [st('wabihamdihi', null), st('azim', null)], ref: 6682, key: 'two words', note: 'Two phrases light on the tongue, heavy in the Balance and beloved to the Most Merciful. Also narrated in Bukhari 6406 (with the phrases in the other order) and 7563.', also: [6406, 7563] },
+  { id: 'tahlil', title: 'Tahlil', when: 'One hundred times in a day', steps: [st('tahlil', 100)], ref: 6403, note: 'Its reward equals freeing ten slaves; one hundred good deeds are written, one hundred sins removed, and it is a protection from Shaytan that day until evening.' }
 ];
 async function hadith(n, key) {
   const j = await getJSON(`${HAPI}/${n}.json`, 30 * 864e5); const h = (j.hadiths || [])[0];
   if (!h || +h.hadithnumber !== +n) throw err(502, 'hadith_mismatch');
   const full = String(h.text).replace(/\s+/g, ' ').trim(); let text = full;
-  if (full.length > 700) { const at = key ? full.indexOf(key) : -1; const st = at > 0 ? Math.max(0, full.lastIndexOf('. ', at - 120) + 2) : 0; text = (st > 0 ? '… ' : '') + full.slice(st, st + 640) + (st + 640 < full.length ? ' …' : ''); }
-  return { collection: 'Sahih al-Bukhari', number: n, text, link: `https://sunnah.com/bukhari:${n}`, source: 'hadith-api (Muhsin Khan translation)' };
+  if (full.length > 700) { const at = key ? full.indexOf(key) : -1; const st = at > 0 ? Math.max(0, full.lastIndexOf('. ', at - 160) + 2) : 0; text = (st > 0 ? '… ' : '') + full.slice(st, st + 640) + (st + 640 < full.length ? ' …' : ''); }
+  return { collection: 'Sahih al-Bukhari', number: n, grade: 'Sahih', text, link: `https://sunnah.com/bukhari:${n}`, source: 'hadith-api (Muhsin Khan translation)' };
 }
+const shape = d => ({ ...d, steps: d.steps.map(x => { const [phrase, arabic, meaning] = PH[x.k]; return { phrase, arabic, meaning, count: x.count }; }) });
+async function withSource(d) { let src = null; try { src = await hadith(d.ref, d.key); } catch (e) {} return { ...shape(d), source: src || { collection: 'Sahih al-Bukhari', number: d.ref, grade: 'Sahih', link: `https://sunnah.com/bukhari:${d.ref}`, text: null } }; }
 async function dhikr() {
   await guard();
-  return { dhikr: await Promise.all(DHIKR.map(async d => { let src = null; try { src = await hadith(d.ref, d.key); } catch (e) {} return { ...d, steps: d.steps.map(([phrase, meaning, count]) => ({ phrase, meaning, count })), source: src || { collection: 'Sahih al-Bukhari', number: d.ref, link: `https://sunnah.com/bukhari:${d.ref}`, text: null } }; })) };
+  return { dhikr: await Promise.all(DHIKR.map(async d => ({ ...(await withSource(d)), variants: await Promise.all((d.variants || []).map(withSource)) }))),
+    note: 'Wording, counts and references are fixed and checked; Freya never generates them. For rulings, ask a qualified scholar.' };
 }
 
 // ---------- Spiritual Support ----------
@@ -100,14 +120,16 @@ const verseOfDay = () => { const all = [...SUPPORT, ...DUAS.map(d => d[0])]; ret
 async function selfReports(since) { return db(`deen_logs?select=ref,day,created_at&kind=eq.salah_self&day=gte.${since}`).catch(() => []); }
 function shift(date, d) { const x = new Date(date + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); }
 function classify(log, self) {
-  if (log && DONE.includes(log.status) && log.evidence && log.evidence !== 'self') return { record: 'verified', label: log.evidence === 'masjid' ? (log.status === 'qada' ? 'Verified by Freya · masjid · qada' : "Verified by Freya · at the masjid") : (log.status === 'qada' ? 'Verified by Freya · qada' : 'Verified by Freya · on camera') };
+  if (log && DONE.includes(log.status) && log.evidence && log.evidence !== 'self') return { record: 'verified', label: (log.evidence === 'masjid' ? 'Camera-assisted record · masjid photo' : 'Camera-assisted record') + (log.status === 'qada' ? ' · qada' : '') };
   if (self) return { record: 'self', label: 'Self-reported' };
   if (log && log.status === 'missed') return { record: 'told', label: 'You told Freya you missed it' };
   return null;
 }
 async function today() {
   const profile = await guard();
-  const L = london(), { getSchedule } = require('./_prayer'), sc = await getSchedule(profile).catch(() => null);
+  const { getSchedule } = require('./_prayer'); let sc = null, needsLocation = false, unavailable = false;
+  try { sc = await getSchedule(profile); } catch (e) { needsLocation = e.code === 'no_location'; unavailable = e.code === 'masjid_unavailable'; }
+  const L = sc ? sc.now : require('./_prayer').nowIn(profile.salah_tz && require('./_prayer').validTz(profile.salah_tz) ? profile.salah_tz : 'UTC');
   const hs = await db('habits?select=id,name&kind=eq.prayer&active=eq.true');
   const logs = hs.length ? await db(`habit_logs?select=habit_id,day,status,evidence&day=gte.${shift(L.date, -6)}&habit_id=in.(${hs.map(h => h.id).join(',')})`) : [];
   const selfs = await selfReports(shift(L.date, -6));
@@ -122,7 +144,7 @@ async function today() {
     return { prayer: p, name: p === 'dhuhr' && t && t.jumuah && t.jumuah.length ? "Dhuhr · Jumu'ah" : cap(p), start, jamaah, jumuah: p === 'dhuhr' && t ? t.jumuah || null : null, state, label };
   });
   const week = [...Array(7)].map((_, k) => { const day = shift(L.date, k - 6); return { day, prayers: NAMES.map(p => { const c = classify(byKey(day, p), selfs.some(s => s.day === day && s.ref === p)); return c ? c.record : 'none'; }) }; });
-  return { prayers, week, next: sc && sc.next, source: t ? (t.source === 'mawaqit' ? (sc.mosque || 'Your masjid (Mawaqit)') : 'Calculated times (Muslim World League)') : null, mosque: profile.mosque_name || null, style: STYLES.includes(profile.deen_style) ? profile.deen_style : 'balanced' };
+  return { prayers, week, next: sc && sc.next, needsLocation, unavailable, tz: sc ? sc.tz : null, source: sc ? sc.source.label : null, location: sc ? sc.source.location : null, source_note: sc ? sc.source.note || null : null, travelling: !!(sc && sc.travelling), prefs: sc ? sc.prefs : require('./_prayer').prefs(profile), mosque: sc ? sc.mosque : null, style: STYLES.includes(profile.deen_style) ? profile.deen_style : 'balanced' };
 }
 async function home() {
   await guard();
@@ -134,7 +156,7 @@ async function home() {
 // Freya records a self-report (his word, labelled as such; never upgraded to "verified"). Only once the prayer has started.
 async function selfReport({ prayer } = {}) {
   const profile = await guard(); prayer = String(prayer || '').toLowerCase(); if (!NAMES.includes(prayer)) return { ok: false, error: 'Which prayer?' };
-  const sc = await require('./_prayer').getSchedule(profile); const L = london();
+  let sc; try { sc = await require('./_prayer').getSchedule(profile); } catch (e) { return { ok: false, error: 'Set your location first, so I know when prayers start where you are.' }; } const L = sc.now;
   if (sc && sc.today && L.min < toMin(sc.today.prayers[prayer].adhan)) return { ok: false, error: `${cap(prayer)} hasn't started yet.` };
   const ex = await db(`deen_logs?select=id&kind=eq.salah_self&ref=eq.${prayer}&day=eq.${L.date}`);
   if (!ex.length) await db('deen_logs', { method: 'POST', body: { kind: 'salah_self', ref: prayer, data: { note: 'Self-reported to Freya' }, day: L.date } });
@@ -177,4 +199,4 @@ async function contextLine() {
   } catch (e) { return ''; }
 }
 
-module.exports = { guard, today, home, ayah, quranIndex, surah, duas, dhikr, support, selfReport, log, setStyle, journey, contextLine, STYLES, DUAS, DHIKR, SUPPORT, _setFetch: f => { _fetch = f; cache.clear(); } };
+module.exports = { guard, today, home, ayah, quranIndex, surah, duas, dhikr, support, selfReport, log, setStyle, journey, contextLine, STYLES, DUAS, DHIKR, PH, SUPPORT, _setFetch: f => { _fetch = f; cache.clear(); } };

@@ -31,8 +31,20 @@ DN._setFetch(async u => { urls.push(u);
     const have = await D.db('habits?select=id&kind=eq.prayer'); if (!have.length) await D.db('habits', { method: 'POST', body: ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((name, i) => ({ name, kind: 'prayer', sort: i + 1 })) });
     await D.db('deen_logs?id=gte.0', { method: 'DELETE' });
     const hs = await D.db('habits?select=id,name&kind=eq.prayer'); await D.db(`habit_logs?habit_id=in.(${hs.map(h => h.id).join(',')})`, { method: 'DELETE' });
-    const L = D.london();
+    // no location set: nothing is assumed (no default city, no owner masjid), times are not invented
+    await D.setProfile('salah_location', ''); await D.setProfile('mosque_slug', ''); await D.setProfile('travel_location', '');
+    let t0 = await DN.today();
+    ok(t0.needsLocation === true && t0.prayers.every(p => !p.start), 'no location: Deen asks for one and shows no made-up times', JSON.stringify(t0.prayers[0]));
+    ok(!/Tyseley|Al Furqan|MahmudSabir|London/.test(JSON.stringify(t0)), 'no location: no owner masjid or default city leaks in');
+    const r0 = await DN.selfReport({ prayer: 'dhuhr' }); ok(r0.ok === false, 'no location: self-report refused until times exist');
+    // a user in Karachi (UTC+5, Karachi method, Hanafi Asr chosen)
+    await D.setProfile('salah_location', JSON.stringify({ lat: 24.8607, lng: 67.0011, tz: 'Asia/Karachi', label: 'Karachi, Sindh, Pakistan' }));
+    await D.setProfile('salah_method', 'KARACHI'); await D.setProfile('salah_asr', 'hanafi');
+    const PR = require('../api/_prayer'), L = PR.nowIn('Asia/Karachi');
     let t = await DN.today();
+    ok(t.tz === 'Asia/Karachi' && /Karachi/.test(t.source) && /Hanafi Asr/.test(t.source) && t.location === 'Karachi, Sindh, Pakistan', 'times are for the user\'s own city, method and Asr school, with the source shown', t.source + ' | ' + t.location);
+    const ref = PR.calcTimes(L.y, L.m, L.d, 24.8607, 67.0011, 'Asia/Karachi', { method: 'KARACHI', asr: 'hanafi' });
+    ok(t.prayers.find(p => p.prayer === 'asr').start === ref.asr && t.prayers.every(p => p.jamaah == null), "calculated times only: no jama'ah is ever invented", ref.asr);
     ok(t.prayers.length === 5 && t.prayers.every(p => p.start && /^\d\d:\d\d$/.test(p.start)), 'five prayers with start times', JSON.stringify(t.prayers[0]));
     ok(t.prayers.every(p => 'jamaah' in p), "each prayer carries a jama'ah field (null when the masjid has none)");
     ok(t.prayers.every(p => p.state !== 'missed' && !/missed/i.test(p.label)), 'nothing is ever assumed missed', t.prayers.map(p => p.label).join('|'));
@@ -48,7 +60,7 @@ DN._setFetch(async u => { urls.push(u);
     if (notStarted) { const r = await DN.selfReport({ prayer: notStarted.prayer }); ok(r.ok === false, 'cannot self-report a prayer that has not started'); }
     t = await DN.today();
     const f = t.prayers.find(p => p.prayer === 'fajr');
-    ok(f.state === 'verified' && /Verified by Freya/.test(f.label) && /masjid/.test(f.label), 'verified record is labelled "Verified by Freya · at the masjid"', f.label);
+    ok(f.state === 'verified' && /Camera-assisted record/.test(f.label) && /masjid/.test(f.label), 'verified record is labelled "Camera-assisted record · at the masjid"', f.label);
     if (started) { const s = t.prayers.find(p => p.prayer === started); ok(s.state === 'self' && s.label === 'Self-reported', 'self-reported record is labelled separately', s.label); }
     ok(t.week.length === 7 && t.week[6].day === L.date && t.week[6].prayers[0] === 'verified', 'week view: records only, no totals');
     ok(!JSON.stringify(t).match(/score|percent|streak/i), 'no scores, percentages or streaks in the Deen payload');
@@ -60,6 +72,12 @@ DN._setFetch(async u => { urls.push(u);
     let bad = 0; try { await DN.surah(115); } catch (e) { bad = e.status; } ok(bad === 400, 'surah 115 rejected');
     const d = await DN.duas(); ok(d.duas.length === DN.DUAS.length && d.duas.every(x => x.arabic.startsWith('AR ') && x.english.startsWith('EN ') && /quran\.com/.test(x.link)), 'every dua is fetched from the Qur\'an text, with a link');
     const x = await DN.dhikr(); const tah = x.dhikr.find(y => y.id === 'tahlil');
+    { const by = id => x.dhikr.find(y => y.id === id), cnt = d => d.steps.map(z => z.count).join();
+      ok(cnt(by('before_sleep')) === '34,33,33' && by('before_sleep').ref === 3705 && by('before_sleep').variants[0].ref === 6318 && cnt(by('before_sleep').variants[0]) === '33,33,33', 'bedtime dhikr: 34 takbir (Bukhari 3705), with the authentic 33-each narration (6318) kept as its own variant');
+      ok(cnt(by('after_salah')) === '33,33,33' && by('after_salah').steps[0].phrase === 'SubhanAllah' && by('after_salah').variants[0].ref === 6329 && cnt(by('after_salah').variants[0]) === '10,10,10', 'post-salah: tasbih, tahmid, takbir 33 each (843); ten-each narration (6329) kept');
+      ok(by('two_words').ref === 6682 && by('two_words').steps.map(z => z.phrase).join('|') === 'SubhanAllahi wa bihamdihi|SubhanAllahil-Azim' && by('two_words').steps.every(z => z.count === null), 'Light on the Tongue: wording in the order of Bukhari 6682, no invented count');
+      ok(by('tahlil').steps[0].count === 100 && /wahdahu la sharika lah/.test(by('tahlil').steps[0].phrase), 'Tahlil: full wording, 100 a day (6403)');
+      ok(x.dhikr.every(d => d.steps.every(z => z.arabic && z.phrase && z.meaning) && d.source.grade === 'Sahih' && d.source.collection === 'Sahih al-Bukhari'), 'every dhikr has Arabic, transliteration, meaning, collection, number and grade'); }
     ok(x.dhikr.filter(y => y.source.text).length === DN.DHIKR.length - 1 && tah.source.text === null && /sunnah\.com\/bukhari:6403/.test(tah.source.link), 'dhikr sources checked by number: a mismatched narration is dropped, never shown');
     const sp = await DN.support(); ok(sp.ayat.length === DN.SUPPORT.length && sp.help.some(h => h.tel === '116123'), 'spiritual support: verified ayat and real helplines');
     // journey + logs

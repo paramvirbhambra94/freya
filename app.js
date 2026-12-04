@@ -1174,9 +1174,11 @@ function renderLife() {
   $('mbtn').hidden = !OWNER() || onboardingState.status !== 'complete';
   if (moneyPending && onboardingState.status === 'complete') { moneyPending = false; history.replaceState(null, '', '/'); openMoney(); }
 }
+// prayer clock: the user's own prayer time zone from the schedule (never a fixed city)
+function salahTz() { const z = life && life.schedule && life.schedule.tz; try { if (z) { new Intl.DateTimeFormat('en', { timeZone: z }); return z; } } catch (e) {} return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; }
 function minutesUntil(hm, day) {
   const [h, m] = hm.split(':').map(Number);
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/London' }));
+  const now = new Date(new Date().toLocaleString('en-US', { timeZone: salahTz() }));
   return h * 60 + m + (day === 'tomorrow' ? 1440 : 0) - (now.getHours() * 60 + now.getMinutes());
 }
 const fmtIn = m => m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}h ${m % 60}m`;
@@ -1186,9 +1188,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && au
 // ================= Salah: view-only tracker behind a button. Only Freya logs a prayer, with proof. =================
 window.freyaSalahPanel = (() => {
   const btn = $('sbtn'), view = $('salahv');
-  const EV = { camera: 'Recorded · camera', masjid: 'At masjid', freya: 'Marked by Freya' };
+  const EV = { camera: 'Camera-assisted record', masjid: 'Camera-assisted · masjid photo', freya: 'Marked by Freya' };
   const DONE = ['done', 'prayed', 'jamaah', 'qada'];
-  const nowMin = () => { const n = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/London' })); return n.getHours() * 60 + n.getMinutes(); };
+  const nowMin = () => { const n = new Date(new Date().toLocaleString('en-US', { timeZone: salahTz() })); return n.getHours() * 60 + n.getMinutes(); };
   const toM = hm => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; };
   function rows() {
     const sc = life && life.schedule, hs = (life && life.habits) || [], due = life && life.due;
@@ -1213,7 +1215,7 @@ window.freyaSalahPanel = (() => {
     const sc = life.schedule, r = rows(), due = r.find(x => x.due), nx = sc.next;
     $('sv-next').textContent = nx ? `Next · ${cap(nx.prayer)} ${nx.iqamah ? "jama'ah " + nx.iqamah : nx.adhan}${nx.day === 'tomorrow' ? ' tomorrow' : ''}` : '';
     $('sv-list').innerHTML = r.map(x => `<div class="sv-row ${x.done ? 'done' : ''} ${x.st === 'missed' ? 'missed' : ''} ${x.due ? 'due' : ''}"><i></i><span class="sv-n">${cap(x.p)}</span><span class="sv-t">${x.t ? esc(x.t.adhan) + (x.t.iqamah ? ' · ' + esc(x.t.iqamah) : '') : ''}</span><span class="sv-s">${esc(x.label)}</span></div>`).join('');
-    $('sv-pray').textContent = due ? `Pray ${cap(due.p)} with Freya` : 'Pray with Freya';
+    $('sv-pray').textContent = due ? `Camera-Assisted Record · ${cap(due.p)}` : 'Camera-Assisted Record';
   }
   function open() { view.hidden = false; fill(); loadLife(); }
   btn.addEventListener('click', () => { if (!authed) return showLock(); if (window.freyaDeen && window.freyaNeuro && freyaNeuro.prefs().islamicMode) return freyaNeuro.go('deen'); open(); });

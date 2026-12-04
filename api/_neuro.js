@@ -189,14 +189,15 @@ async function briefing() {
 }
 
 // ---------------- Worldwide salah times ----------------
-function salahTimes(q) {
-  const { calcTimes } = require('./_prayer');
+async function salahTimes(q) {
+  const { calcTimes, prefs, METHODS, defaultMethod } = require('./_prayer'), pr = await getProfile().catch(() => ({})), P = prefs(pr);
   const lat = +q.lat, lng = +q.lng, tz = String(q.tz || 'UTC');
-  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 66 || Math.abs(lng) > 180) return { ok: false, error: 'Valid location needed (latitudes beyond 66° need a manual method).' };
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 66 || Math.abs(lng) > 180) return { ok: false, error: 'Valid location needed (beyond 66° latitude the sun may not rise or set, so times cannot be calculated reliably; follow your local masjid).' };
   try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); } catch (e) { return { ok: false, error: 'Unknown time zone' }; }
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map(x => [x.type, x.value]));
-  const t = calcTimes(+parts.year, +parts.month, +parts.day, lat, lng, tz);
-  return { ok: true, date: `${parts.year}-${parts.month}-${parts.day}`, tz, lat: r1(lat), lng: r1(lng), times: t, method: 'calculated (astronomical, Hanafi Asr); your local masjid timetable may differ' };
+  if (!METHODS[pr.salah_method]) P.method = defaultMethod(tz);
+  const t = calcTimes(+parts.year, +parts.month, +parts.day, lat, lng, tz, P);
+  return { ok: true, date: `${parts.year}-${parts.month}-${parts.day}`, tz, lat: r1(lat), lng: r1(lng), times: t, method: `Calculated start times · ${METHODS[P.method].name} · ${P.asr === 'hanafi' ? 'Hanafi' : 'Standard'} Asr. Your masjid's timetable may differ.` };
 }
 
 // ---------------- What Freya learned ----------------

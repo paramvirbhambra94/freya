@@ -809,7 +809,7 @@ body.tester #gchip,body.tester #glink,body.tester #mbtn,body.tester #money,body.
 
 /* ================= FUTURES (standalone section) ================= */
 body[data-neuro-page=futures] #n-home,body[data-neuro-page=futures] .stage,body[data-neuro-page=futures] .info{display:none}
-#n-nav .nx-navfut b{display:grid;place-items:center;width:44px;height:30px;margin-top:-2px;border-radius:15px;background:transparent;border:1px solid #37d6cf2a}
+#n-nav .nx-navfut b{display:grid;place-items:center;width:44px;height:30px;margin-top:-2px;border-radius:15px;background:transparent;border:1px solid transparent}
 #n-nav .nx-navfut svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 #n-nav .nx-navfut[aria-current] b{background:radial-gradient(circle at 50% 30%,#37d6cf66,#9475f533 70%);box-shadow:0 0 14px #37d6cf55;border-color:#37d6cf99}
 .nx-futcta{background:radial-gradient(ellipse at 90% 0%,#37d6cf1f,transparent 60%),linear-gradient(180deg,#101e30ee,#0c1625ee)}
@@ -1707,3 +1707,12 @@ body[data-neuro-page=las]:not(.mini) .info{display:none!important}
 .ls-tier{font-style:normal;font-size:11px;color:#8fa3b8}.ls-tier.t-reference,.ls-tier.t-textbook{color:#9ff0eb}.ls-tier.t-scholarly{color:#c9b8ff}
 .ls-further small{color:#8fa3b8}
 .ls-mod button.tried i{color:#ffc46b}
+/* Deen: per-user prayer location and calculation settings */
+#dn-loc{display:grid;gap:10px;margin-top:10px}
+#dn-loc label.dn-small{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#dn-loc select{min-height:40px;max-width:62%;border-radius:12px;border:1px solid #1fae8640;background:#0b1714;color:#e9f3ef;padding:0 10px;font-size:14px}
+#dn-loc .dn-list{margin:6px 0 0}
+#dn-locset{margin-top:6px;color:#d9b45a}
+.dn-count+.dn-steps{margin-top:8px}
+.dn-h2 .dn-ar{font-size:30px;line-height:1.7;margin:6px 0 2px;color:#f3e6bf}
+.dn-src details summary{cursor:pointer;color:#d9b45a;font-size:13px;margin:6px 0}

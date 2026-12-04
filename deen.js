@@ -1,5 +1,6 @@
 // Deen (Islamic Mode only). Opened from the home Salah button or Mind & Deen. Emerald and gold.
-// Salah: start vs jama'ah times and honest records (verified by Freya / self-reported / no record; never assumed missed).
+// Salah: start vs jama'ah times and honest records (camera-assisted / self-reported / no record; never assumed missed).
+// Times are the user's own: a location they set (device once, or a chosen city), their method and Asr school, or their Mawaqit masjid.
 // Quran from a verified API, Quranic duas, dhikr with Sahih al-Bukhari sources, Islamic learning via LAS,
 // My Deen Journey (no scores), Spiritual Support and the accountability style.
 (() => {
@@ -39,13 +40,14 @@
   const REC = { verified: 'gold', self: 'em', told: 'told', none: '' };
   function homeView(el) {
     const H = S.home;
-    el.innerHTML = `<header class="dn-hero"><p class="dn-k">Deen</p><h1>Assalamu alaikum</h1><p class="dn-sub">Your salah, Qur'an and remembrance, with Freya beside you.</p></header>
+    el.innerHTML = `<header class="dn-hero"><h1>Assalamu alaikum</h1><p class="dn-sub">Your salah, Qur'an and remembrance, with Freya beside you.</p></header>
       <div id="dn-home">${H ? '' : '<p class="dn-load">Loading…</p>'}</div>`;
     if (H) fillHome(); 
     api('neuro=deen').then(h => { S.home = h; if (S.view === 'home') fillHome(); }).catch(e => { if (!S.home) fail($('dn-home'), e); });
   }
   function fillHome() {
     const H = S.home, el = $('dn-home'); if (!el) return;
+    const noLoc = H.needsLocation || H.unavailable, locHtml = `<p class="dn-k2">Salah times</p><p class="dn-en">${H.unavailable ? "Your masjid's timetable can't be reached right now, and no location is set, so I won't show times I can't stand behind." : 'Set where you are so Freya can work out prayer start times for your location. Nothing is assumed.'}</p><div id="dn-loc"></div>`;
     const nx = H.prayers.find(p => p.state === 'now') || H.prayers.find(p => p.state === 'later');
     const rows = H.prayers.map(p => `<li class="dn-pr ${p.state}"><span class="dn-pn">${esc(p.name)}</span><span class="dn-t"><small>Start</small>${esc(p.start || '—')}</span><span class="dn-t"><small>Jama'ah</small>${esc(p.jumuah && p.jumuah.length ? p.jumuah.join(' · ') : p.jamaah || '—')}</span><span class="dn-st ${REC[p.state] || ''}">${esc(p.label)}</span></li>`).join('');
     const week = `<div class="dn-week" aria-label="Your week of records (no scores)">${H.week.map(d => `<div><i>${esc(ukDay(d.day).slice(0, 2))}</i>${d.prayers.map(r => `<b class="${REC[r] || ''}"></b>`).join('')}</div>`).join('')}</div>`;
@@ -53,10 +55,11 @@
     el.innerHTML = `${v ? `<section class="dn-card dn-verse"><p class="dn-k2">Today's verse</p><p class="dn-ar" lang="ar" dir="rtl">${esc(v.arabic)}</p><p class="dn-en">${esc(v.english)}</p><a class="dn-ref" href="${esc(v.link)}" target="_blank" rel="noopener">Qur'an ${esc(v.ref)} · ${esc(v.surah)} · Saheeh International</a></section>` : ''}
       <section class="dn-card dn-salah"><div class="dn-ch"><p class="dn-k2">Salah today</p>${nx ? `<span class="dn-next">${nx.state === 'now' ? 'Now' : 'Next'} · ${esc(nx.name)} ${esc(nx.jamaah ? "jama'ah " + nx.jamaah : nx.start || '')}</span>` : ''}</div>
         <ul class="dn-prs">${rows}</ul>
-        <p class="dn-legend"><span><b class="gold"></b>Verified by Freya</span><span><b class="em"></b>Self-reported</span><span><b></b>No record</span></p>
+        <p class="dn-legend"><span><b class="gold"></b>Camera-assisted</span><span><b class="em"></b>Self-reported</span><span><b></b>No record</span></p>
         ${week}
-        <div class="dn-row"><button class="dn-btn gold" id="dn-pray">Pray with Freya</button><button class="dn-btn ghost" id="dn-photo">Masjid photo</button></div>
-        <p class="dn-small">${esc(H.source || '')}. A prayer with no record is never counted as missed.</p></section>
+        <div class="dn-row"><button class="dn-btn gold" id="dn-pray">Camera-Assisted Record</button><button class="dn-btn ghost" id="dn-photo">Masjid photo</button></div>
+        <p class="dn-small">${esc(H.source || '')}${H.location ? ' · ' + esc(H.location) : ''}${H.tz ? ' · ' + esc(H.tz) : ''}. A prayer with no record is never counted as missed.</p>
+        <button class="link" id="dn-locset">Location and calculation</button><div id="dn-loc" hidden></div></section>
       <div class="dn-tiles">
         <button data-go="quran"><i aria-hidden="true">۞</i><strong>Qur'an</strong><small>${H.reading ? `Continue ${esc(H.reading.name || 'Surah ' + H.reading.surah)} · ${H.reading.ayah}` : 'Read and listen'}</small></button>
         <button data-go="duas"><i aria-hidden="true">✧</i><strong>Dua</strong><small>From the Qur'an</small></button>
@@ -68,9 +71,41 @@
       <section class="dn-card dn-style"><p class="dn-k2">How Freya holds you accountable</p><div class="dn-seg" role="radiogroup">${['gentle', 'balanced', 'firm'].map(s => `<button role="radio" aria-checked="${H.style === s}" data-style="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
         <p class="dn-small">${{ gentle: 'Soft reminders, lots of encouragement, never pressure.', balanced: 'Warm but honest: she notices and asks.', firm: 'Direct and consistent, still kind. She will follow up.' }[H.style]}</p></section>`;
     el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => open(b.dataset.go));
+    $('dn-locset').onclick = () => { const L = $('dn-loc'); L.hidden = !L.hidden; if (!L.hidden) locCard(L); };
     $('dn-pray').onclick = () => window.freyaEyes && freyaEyes.open({ salah: true });
     $('dn-photo').onclick = () => window.freyaEyes && freyaEyes.masjidPhoto();
     el.querySelectorAll('[data-style]').forEach(b => b.onclick = async () => { try { await act('deen_style', { style: b.dataset.style }); S.home.style = b.dataset.style; fillHome(); } catch (e) { say(e.message); } });
+    if (noLoc) { const sec = el.querySelector('.dn-salah'); sec.innerHTML = locHtml; locCard($('dn-loc')); }
+  }
+
+  // ---------------- Prayer location and method (per user) ----------------
+  async function post(body) { const r = await fetch('/api/prayers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || 'That did not work.'); return j; }
+  const METHODS = { MWL: 'Muslim World League', ISNA: 'ISNA (North America)', EGYPT: 'Egyptian Authority', KARACHI: 'Karachi (University of Islamic Sciences)', MAKKAH: 'Umm al-Qura, Makkah', DUBAI: 'Dubai', SINGAPORE: 'Singapore / South-East Asia', TURKEY: 'Diyanet, Turkey', MOONSIGHTING: 'Moonsighting Committee' };
+  const HL = { angle: 'Angle-based (recommended)', middle: 'Middle of the night', seventh: 'One-seventh of the night' };
+  const reload = () => { S.home = null; api('neuro=deen').then(h => { S.home = h; if (S.view === 'home') fillHome(); }).catch(e => say(e.message)); };
+  function locCard(box) {
+    const P = (S.home && S.home.prefs) || {}, M = S.home && S.home.mosque;
+    box.innerHTML = `<div class="dn-row"><button class="dn-btn gold" id="dn-here">Use my location once</button></div>
+      <div class="dn-city"><input class="dn-search" id="dn-cq" placeholder="Or type a city" aria-label="City"><ul class="dn-list" id="dn-cl"></ul></div>
+      ${S.home && !S.home.needsLocation && !S.home.unavailable ? `<label class="dn-small">Method <select id="dn-m">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${P.method === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div class="dn-seg" role="radiogroup" aria-label="Asr">${[['standard', 'Standard Asr'], ['hanafi', 'Hanafi Asr']].map(([k, v]) => `<button role="radio" aria-checked="${(P.asr || 'standard') === k}" data-asr="${k}">${v}</button>`).join('')}</div>
+      <label class="dn-small">High latitude <select id="dn-hl">${Object.entries(HL).map(([k, v]) => `<option value="${k}" ${P.highlat === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>` : ''}
+      ${M ? `<p class="dn-small">Masjid timetable: ${esc(M)} (Mawaqit). Jama'ah times come only from the masjid. <button class="link" id="dn-disc">Disconnect</button></p>` : '<p class="dn-small">Ask Freya to find your masjid on Mawaqit to see its jama\'ah times. Calculated times never include jama\'ah.</p>'}
+      <p class="dn-small">Your location is used once to calculate times and stored rounded, for your account only. Calculated times can differ from your masjid by a few minutes.</p>`;
+    const saved = j => { say('Prayer times updated'); reload(); };
+    box.querySelector('#dn-here').onclick = () => {
+      if (!navigator.geolocation) return say('Location is not available here. Type a city instead.');
+      navigator.geolocation.getCurrentPosition(async p => { try { saved(await post({ action: 'set_location', lat: p.coords.latitude, lng: p.coords.longitude, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, label: 'Your location', source: 'device' })); } catch (e) { say(e.message); } },
+        () => say('Location permission was declined. Type a city instead.'), { timeout: 15000, maximumAge: 6e5 });
+    };
+    let tmr; const cq = box.querySelector('#dn-cq'), cl = box.querySelector('#dn-cl');
+    cq.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => { try { const j = await post({ action: 'city', q: cq.value }); cl.innerHTML = j.results.map((c, i) => `<li><button data-c="${i}"><span><strong>${esc(c.label)}</strong><small>${esc(c.tz)}</small></span></button></li>`).join('') || (cq.value.trim().length > 1 ? '<li class="dn-empty">No match</li>' : '');
+      cl.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => { const c = j.results[+b.dataset.c]; try { saved(await post({ action: 'set_location', lat: c.lat, lng: c.lng, tz: c.tz, label: c.label, source: 'city' })); } catch (e) { say(e.message); } }); } catch (e) { say(e.message); } }, 350); };
+    const pref = async b => { try { saved(await post({ action: 'prefs', ...b })); } catch (e) { say(e.message); } };
+    const m = box.querySelector('#dn-m'); if (m) m.onchange = () => pref({ method: m.value });
+    const hl = box.querySelector('#dn-hl'); if (hl) hl.onchange = () => pref({ highlat: hl.value });
+    box.querySelectorAll('[data-asr]').forEach(b => b.onclick = () => pref({ asr: b.dataset.asr }));
+    const dc = box.querySelector('#dn-disc'); if (dc) dc.onclick = async () => { try { await post({ action: 'disconnect_mosque' }); saved(); } catch (e) { say(e.message); } };
   }
 
   // ---------------- Qur'an ----------------
@@ -121,19 +156,20 @@
 
   // ---------------- Dhikr ----------------
   function dhikrView(el) {
-    el.innerHTML = `${back()}<header class="dn-h2"><p class="dn-k">Dhikr</p><h2>Remembrance</h2><p class="dn-sub">Each one with its source in Sahih al-Bukhari.</p></header><ul class="dn-list" id="dn-xl"><li class="dn-load">Loading…</li></ul>`;
-    const fill = () => { const L = $('dn-xl'); if (!L) return; L.innerHTML = S.dhikr.dhikr.map((d, i) => `<li><button data-x="${i}"><span><strong>${esc(d.title)}</strong><small>${d.steps.map(s => esc(s.phrase.split(',')[0]) + (s.count ? ' ×' + s.count : '')).join(' · ')}</small></span><i aria-hidden="true">›</i></button></li>`).join('');
-      L.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { S.counter = { d: S.dhikr.dhikr[+b.dataset.x], step: 0, n: 0, total: 0 }; S.view = 'counter'; show(); }); };
+    el.innerHTML = `${back()}<header class="dn-h2"><p class="dn-k">Dhikr</p><h2>Remembrance</h2><p class="dn-sub">Exact wording and counts, each with its narration in Sahih al-Bukhari (graded sahih).</p></header><ul class="dn-list" id="dn-xl"><li class="dn-load">Loading…</li></ul>`;
+    const fill = () => { const L = $('dn-xl'); if (!L) return; const all = []; S.dhikr.dhikr.forEach(d => { all.push(d); (d.variants || []).forEach(v => all.push({ ...v, when: d.when, parent: d.title })); });
+      L.innerHTML = all.map((d, i) => `<li><button data-x="${i}"><span><strong>${esc(d.parent ? d.parent + ' · ' + d.title : d.title)}</strong><small>${d.steps.map(s => esc(s.phrase.split(',')[0]) + (s.count ? ' ×' + s.count : '')).join(' · ')} · ${esc(d.source.collection)} ${d.source.number}${d.parent ? ' · authentic variation' : ''}</small></span><i aria-hidden="true">›</i></button></li>`).join('') + (S.dhikr.note ? `<li class="dn-small">${esc(S.dhikr.note)}</li>` : '');
+      L.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { S.counter = { d: all[+b.dataset.x], step: 0, n: 0, total: 0 }; S.view = 'counter'; show(); }); };
     if (S.dhikr) fill(); else api('neuro=deen_dhikr').then(j => { S.dhikr = j; fill(); }).catch(e => fail($('dn-xl'), e));
   }
   function counterView(el) {
     const C = S.counter, d = C.d, st = d.steps[Math.min(C.step, d.steps.length - 1)], done = C.step >= d.steps.length;
     const free = !st.count, pct = done ? 1 : free ? 0 : C.n / st.count, R = 108, L = 2 * Math.PI * R;
-    el.innerHTML = `${back('dhikr', 'Dhikr')}<header class="dn-h2"><p class="dn-k">${esc(d.title)}</p><h2>${done ? 'Complete' : esc(st.phrase)}</h2><p class="dn-sub">${done ? 'May Allah accept it.' : esc(st.meaning)}</p></header>
+    el.innerHTML = `${back('dhikr', 'Dhikr')}<header class="dn-h2"><p class="dn-k">${esc(d.title)}</p>${done ? '<h2>Complete</h2>' : `<p class="dn-ar" lang="ar" dir="rtl">${esc(st.arabic)}</p><h2>${esc(st.phrase)}</h2>`}<p class="dn-sub">${done ? 'May Allah accept it.' : esc(st.meaning)}</p></header>
       <button class="dn-count" id="dn-tap" aria-label="Count"><svg viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="${R}" class="trk"/><circle cx="120" cy="120" r="${R}" class="bar" style="stroke-dasharray:${L};stroke-dashoffset:${L * (1 - pct)}"/></svg><span><b>${done ? '✓' : C.n}</b><small>${done ? C.total + ' in total' : free ? 'tap to count' : 'of ' + st.count}</small></span></button>
       <p class="dn-steps">${d.steps.map((s, i) => `<span class="${i < C.step ? 'ok' : i === C.step ? 'on' : ''}">${esc(s.phrase.split(',')[0])}</span>`).join('')}</p>
       <div class="dn-row">${done ? '<button class="dn-btn gold" id="dn-save">Add to my journey</button>' : '<button class="dn-btn ghost" id="dn-reset">Reset</button>' + (free && C.n ? '<button class="dn-btn gold" id="dn-fin">Finish</button>' : '')}</div>
-      <section class="dn-card dn-src"><p class="dn-k2">Source</p>${d.source.text ? `<p class="dn-en">${esc(d.source.text)}</p>` : ''}<a class="dn-ref" href="${esc(d.source.link)}" target="_blank" rel="noopener">${esc(d.source.collection)} ${d.source.number}</a></section>`;
+      <section class="dn-card dn-src"><p class="dn-k2">Source · ${esc(d.source.collection)} ${d.source.number} · ${esc(d.source.grade || 'Sahih')}</p>${d.note ? `<p class="dn-small">${esc(d.note)}</p>` : ''}${d.source.text ? `<details><summary>Read the narration</summary><p class="dn-en">${esc(d.source.text)}</p></details>` : ''}<a class="dn-ref" href="${esc(d.source.link)}" target="_blank" rel="noopener">Open on sunnah.com</a></section>`;
     if (!done) $('dn-tap').onclick = () => { C.n++; C.total++; if (!free && C.n >= st.count) { C.step++; C.n = 0; try { navigator.vibrate && navigator.vibrate(C.step >= d.steps.length ? [60, 60, 120] : 40); } catch (e) {} } show(); };
     if ($('dn-fin')) $('dn-fin').onclick = () => { C.step = d.steps.length; show(); };
     if ($('dn-reset')) $('dn-reset').onclick = () => { S.counter = { d, step: 0, n: 0, total: 0 }; show(); };

@@ -86,7 +86,7 @@
     ['available', 'Available', 'Normal. Freya can reach you.'],
     ['focus', 'Focus', 'Short replies, notifications held (except critical).'],
     ['private', 'Private', 'Freya stands down; no insights on screen.'],
-    ['salah', 'Salah', 'Pray with Freya: silent camera, she only watches.'],
+    ['salah', 'Salah', 'Camera-Assisted Record: silent camera, she only watches.'],
     ['standby', 'Standby', 'Quiet and dim; notifications held.'],
     ['sleep', 'Sleep', 'Wind down; notifications held until morning.'],
     ['emergency', 'Emergency', 'Your emergency contacts and support, fast.']
@@ -368,7 +368,7 @@
   async function spaceMind(el) {
     el.innerHTML = (prefs.islamicMode ? `<div class="nx-row2 nx-keep"><button id="nx-salah">Open Deen</button><button class="ghost" id="nx-deen">Spiritual support</button></div>
       <p class="nx-k">Prayer times where you are</p><div id="nx-times"><button class="ghost" id="nx-here">Use my location</button></div>
-      <p class="nx-small">Works anywhere in the world. Records are honest: verified by Freya (camera or masjid photo) or self-reported, and a prayer is never assumed missed.</p>` : '') +
+      <p class="nx-small">Works anywhere in the world. Records are honest: camera-assisted (live camera or masjid photo) or self-reported, and a prayer with no record is never called missed.</p>` : '') +
       `<p class="nx-k">Check in</p><div class="nx-row2"><button class="ghost" id="nx-checkin">Check in now</button><button class="ghost" id="nx-sleep">${sleep.on ? 'Stop Sleep Focus' : 'Sleep Focus'}</button></div>
       <p class="nx-small">Sleep Focus listens only while it's on, with an indicator and Stop. It works out loud sounds and snore-like minutes on your phone${APPX ? ', with the screen off' : ''}, and keeps no audio.</p>
       <button class="link" id="nx-mindsec">Open ${prefs.islamicMode ? 'Mind & Deen' : 'Mind'} space</button>`;
@@ -386,7 +386,7 @@
             if (!d.ok) throw new Error(d.error);
             const t = d.times; box.innerHTML = `<div class="nx-times">${[['Fajr', t.fajr], ['Sunrise', t.sunrise], ['Dhuhr', t.dhuhr], ['Asr', t.asr], ['Maghrib', t.maghrib], ['Isha', t.isha]].map(x => `<div><small>${x[0]}</small><strong>${esc(x[1])}</strong></div>`).join('')}</div><p class="nx-small">${esc(d.tz)} · ${esc(d.method)}</p>`;
           } catch (e) { fail(box, e); }
-        }, () => { box.innerHTML = '<p class="nx-empty">Location permission was declined. Your masjid times still work.</p>'; }, { timeout: 15000, maximumAge: 6e5 });
+        }, () => { box.innerHTML = '<p class="nx-empty">Location permission was declined. You can choose a city in Deen instead.</p>'; }, { timeout: 15000, maximumAge: 6e5 });
       };
     }
     S('nx-checkin').onclick = () => { if (!prefs.learning.checkins && !prefs.learning.conversations) say('Check-in starts. Turn on learning in Settings if you want Freya to remember patterns.'); closeSheet(); window.freyaCheckin && freyaCheckin(); };

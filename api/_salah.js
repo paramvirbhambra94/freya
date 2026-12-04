@@ -6,7 +6,6 @@ const { getSchedule, toMin, NAMES } = require('./_prayer');
 const DONE = ['done', 'prayed', 'jamaah', 'qada'];
 const BUCKET = 'growth';
 const cap = n => n[0].toUpperCase() + n.slice(1);
-const MASJID = 'MahmudSabir (Al Furqan) Masjid, Tyseley';
 
 function prevDay(date) { const d = new Date(date + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
 
@@ -122,7 +121,7 @@ async function logWithEvidence({ kind, prayer, images, upload_id } = {}) {
   const status = kind === 'masjid' ? (pick.onTime ? 'jamaah' : 'qada') : (pick.onTime ? 'prayed' : 'qada');
   const evidence = kind === 'masjid' ? 'masjid' : 'camera';
   await writeLog(h.id, pick.day, status, evidence, (kind === 'masjid' ? 'At the masjid: ' : 'On camera: ') + v.reason);
-  return { ok: true, verified: true, prayer: pick.prayer, day: pick.day, status, evidence, reason: v.reason, mosque: kind === 'masjid' ? (profile.mosque_name || (require('./_db').isOwner() ? MASJID : 'the masjid')) : null, say: kind === 'masjid' ? `${cap(pick.prayer)} logged, at the masjid.` : `${cap(pick.prayer)} logged, verified on camera.` };
+  return { ok: true, verified: true, prayer: pick.prayer, day: pick.day, status, evidence, reason: v.reason, mosque: kind === 'masjid' ? (profile.mosque_name || 'the masjid') : null, say: kind === 'masjid' ? `${cap(pick.prayer)} recorded (camera-assisted, masjid photo). A photo can't show that a prayer was made, so it's labelled as what it is.` : `${cap(pick.prayer)} logged, verified on camera.` };
 }
 
 // Freya may record a missed prayer (no proof needed to admit one), only once its time has passed and it isn't already done.

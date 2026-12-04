@@ -28,7 +28,7 @@ async function logHabit(name, status = 'done', day) {
   const h = await findHabit(name);
   if (!h) return { ok: false, error: 'No habit called ' + name };
   // Accountability: prayers are never ticked by hand. Only Freya logs them, with evidence (see _salah.js).
-  if (h.kind === 'prayer') return { ok: false, forbidden: true, error: 'Prayers can only be logged by Freya with proof: Pray with Freya on camera, or a photo at the masjid.' };
+  if (h.kind === 'prayer') return { ok: false, forbidden: true, error: 'Prayers can only be logged by Freya with proof: a Camera-Assisted Record, or a photo at the masjid.' };
   day = day || london().date;
   if (status === 'clear') await db(`habit_logs?habit_id=eq.${h.id}&day=eq.${day}`, { method: 'DELETE' });
   else await db('habit_logs?on_conflict=habit_id,day', { method: 'POST', prefer: 'resolution=merge-duplicates', body: { habit_id: h.id, day, status } });
